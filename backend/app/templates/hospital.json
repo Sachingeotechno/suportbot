@@ -1,0 +1,147 @@
+{
+  "key": "hospital",
+  "name": "Hospital help desk",
+  "description": "Departments, doctors, OPD appointments with daily tokens, status check, cancellation and callback requests.",
+  "bot": {
+    "name": "Asha - Help Desk",
+    "slug": "help-desk",
+    "config": {
+      "persona": "You are Asha, the warm and efficient help-desk assistant of {{org_name}}.",
+      "system_prompt": "Help patients and visitors with departments, doctors, OPD timings, fees and visiting rules, and book, check or cancel OPD appointments.\nFor departments and doctors use list_department / list_doctor. For rules, procedures and prices use the documents.\nWhen booking, ask for the patient's full name and age together, then the 10-digit mobile number.\nNever give medical advice or suggest medicines; suggest consulting the OPD doctor and, in an emergency, calling 108.",
+      "greeting": {"en": "Namaste! I'm Asha. I can tell you about our departments and doctors, or book an OPD appointment.", "hi": "नमस्ते! मैं आशा हूँ। मैं विभाग और डॉक्टरों की जानकारी दे सकती हूँ या OPD अपॉइंटमेंट बुक कर सकती हूँ।"},
+      "quick_replies": [{"label": "Our services"}, {"label": "Book appointment", "text": "I want to book an OPD appointment"}, {"label": "Doctors"}, {"label": "Timings", "text": "What are the OPD timings?"}],
+      "languages": ["en", "hi", "auto"],
+      "tone": "friendly, respectful and concise",
+      "disclaimer": "This bot does not give medical advice. In an emergency call 108.",
+      "timezone": "Asia/Kolkata",
+      "handoff": {"enabled": false, "contact": "the help desk at the hospital reception"}
+    }
+  },
+  "entities": [
+    {
+      "key": "department", "label": {"en": "Department", "hi": "विभाग"},
+      "description": "Hospital departments with OPD timings, working days, fees and services.",
+      "display_field": "name", "bot_can_read": true,
+      "fields": [
+        {"key": "name", "label": {"en": "Name", "hi": "नाम"}, "type": "text", "required": true},
+        {"key": "code", "label": {"en": "Code"}, "type": "text", "required": true, "validation": {"regex": "^[A-Z]{2,8}$"}},
+        {"key": "description", "label": {"en": "Description"}, "type": "long_text"},
+        {"key": "services", "label": {"en": "Services"}, "type": "long_text"},
+        {"key": "opd_start", "label": {"en": "OPD start"}, "type": "time"},
+        {"key": "opd_end", "label": {"en": "OPD end"}, "type": "time"},
+        {"key": "working_days", "label": {"en": "Working days"}, "type": "enum", "options": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "validation": {"multiple": true}},
+        {"key": "consultation_fee", "label": {"en": "Consultation fee"}, "type": "number", "validation": {"min": 0}},
+        {"key": "daily_capacity", "label": {"en": "Daily capacity"}, "type": "integer", "validation": {"min": 0}},
+        {"key": "floor", "label": {"en": "Floor"}, "type": "text"}
+      ]
+    },
+    {
+      "key": "doctor", "label": {"en": "Doctor", "hi": "डॉक्टर"},
+      "description": "Doctors, their department, qualification and OPD days.",
+      "display_field": "name", "bot_can_read": true,
+      "fields": [
+        {"key": "name", "label": {"en": "Name"}, "type": "text", "required": true},
+        {"key": "department", "label": {"en": "Department"}, "type": "reference", "ref_entity": "department", "required": true},
+        {"key": "qualification", "label": {"en": "Qualification"}, "type": "text"},
+        {"key": "available_days", "label": {"en": "Available days"}, "type": "enum", "options": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "validation": {"multiple": true}},
+        {"key": "timing", "label": {"en": "Timing"}, "type": "text"},
+        {"key": "is_active", "label": {"en": "Active"}, "type": "boolean", "default_value": true}
+      ]
+    },
+    {
+      "key": "appointment", "label": {"en": "Appointment", "hi": "अपॉइंटमेंट"},
+      "description": "OPD appointments booked by patients.",
+      "display_field": "patient_name", "bot_can_read": false, "bot_can_create": true, "bot_can_update_own": true,
+      "fields": [
+        {"key": "token_no", "label": {"en": "Token", "hi": "टोकन"}, "type": "token"},
+        {"key": "patient_name", "label": {"en": "Patient name", "hi": "मरीज़ का नाम"}, "type": "text", "required": true, "ask_prompt": {"en": "Patient's full name?", "hi": "मरीज़ का पूरा नाम?"}, "validation": {"min_length": 2, "max_length": 100}},
+        {"key": "age", "label": {"en": "Age", "hi": "उम्र"}, "type": "integer", "required": true, "ask_prompt": {"en": "Patient's age?", "hi": "मरीज़ की उम्र?"}, "validation": {"min": 0, "max": 120}},
+        {"key": "gender", "label": {"en": "Gender", "hi": "लिंग"}, "type": "enum", "options": ["Male", "Female", "Other"], "ask_prompt": {"en": "Gender (Male/Female/Other)?"}},
+        {"key": "phone", "label": {"en": "Phone", "hi": "फ़ोन"}, "type": "phone", "required": true, "pii": true, "ask_prompt": {"en": "Your 10-digit mobile number?", "hi": "आपका 10 अंकों का मोबाइल नंबर?"}, "validation": {"regex": "^[6-9]\\d{9}$"}},
+        {"key": "department", "label": {"en": "Department", "hi": "विभाग"}, "type": "reference", "ref_entity": "department", "required": true, "ask_prompt": {"en": "Which department?", "hi": "कौन सा विभाग?"}},
+        {"key": "doctor", "label": {"en": "Doctor", "hi": "डॉक्टर"}, "type": "reference", "ref_entity": "doctor", "ask_prompt": {"en": "Any preferred doctor? (optional)"}},
+        {"key": "appointment_date", "label": {"en": "Date", "hi": "तारीख"}, "type": "date", "required": true, "ask_prompt": {"en": "Which date would you like to visit?", "hi": "किस तारीख को आना चाहेंगे?"}, "validation": {"min_date": "today", "max_date": "today+15"}},
+        {"key": "symptoms_note", "label": {"en": "Symptoms note"}, "type": "long_text", "visible_to_bot": false},
+        {"key": "status", "label": {"en": "Status", "hi": "स्थिति"}, "type": "enum", "options": ["Booked", "Visited", "Cancelled", "No-show"]}
+      ]
+    },
+    {
+      "key": "enquiry", "label": {"en": "Callback request", "hi": "कॉलबैक अनुरोध"},
+      "description": "Questions the help desk should call back about.",
+      "display_field": "name", "bot_can_read": false, "bot_can_create": true,
+      "fields": [
+        {"key": "ticket_no", "label": {"en": "Ticket"}, "type": "token"},
+        {"key": "name", "label": {"en": "Name"}, "type": "text", "required": true, "ask_prompt": {"en": "Your name?"}},
+        {"key": "phone", "label": {"en": "Phone"}, "type": "phone", "required": true, "pii": true, "ask_prompt": {"en": "Your 10-digit mobile number?"}, "validation": {"regex": "^[6-9]\\d{9}$"}},
+        {"key": "question", "label": {"en": "Question"}, "type": "long_text", "required": true, "ask_prompt": {"en": "What should we call you back about?"}},
+        {"key": "callback_time", "label": {"en": "Preferred callback time"}, "type": "text", "ask_prompt": {"en": "When should we call? (optional)"}}
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "book_appointment", "type": "composite", "entity": "appointment",
+      "description": "Book an OPD appointment for a patient in a department on a date. Use when the user wants to book, fix or schedule a visit or appointment.",
+      "config": {
+        "input_fields": ["patient_name", "age", "gender", "phone", "department", "doctor", "appointment_date"],
+        "steps": [
+          {"type": "validate"},
+          {"type": "resolve_reference", "field": "department", "entity": "department", "match_on": "code"},
+          {"type": "resolve_reference", "field": "doctor", "entity": "doctor", "match_on": "name", "optional": true},
+          {"type": "check_rule", "rule": "weekday_allowed", "source": "department.working_days", "field": "appointment_date", "message": "{{department.name}} OPD is closed on that day. It runs on {{department.working_days}}. Please choose another date."},
+          {"type": "check_capacity", "count_where": {"department": "$department", "appointment_date": "$appointment_date", "status": ["Booked"]}, "max_from": "department.daily_capacity", "message": "Sorry, all {{department.name}} slots on {{appointment_date:DD MMM YYYY}} are booked. Please choose another date."},
+          {"type": "check_duplicate", "where": {"phone": "$phone", "appointment_date": "$appointment_date", "department": "$department", "status": ["Booked"]}, "message": "You already have a booking for this day: {{existing.ref_code}}"},
+          {"type": "generate_token", "format": "{department.code}-{appointment_date:YYYYMMDD}-{seq:03}", "scope": "{department.code}:{appointment_date}", "target_field": "token_no"},
+          {"type": "insert_record", "set": {"status": "Booked"}},
+          {"type": "notify", "channel": "webhook", "optional": true}
+        ],
+        "success_template": {
+          "en": "Booked. Token {{token_no}} for {{department.name}} on {{appointment_date:DD MMM YYYY}}. Reporting time {{department.opd_start}}, {{department.floor}}. Fee ₹{{department.consultation_fee}}. Please bring a photo ID.",
+          "hi": "अपॉइंटमेंट बुक हो गया। टोकन {{token_no}}, {{department.name}}, {{appointment_date:DD MMM YYYY}}। रिपोर्टिंग समय {{department.opd_start}}।"
+        },
+        "rate_limit": {"per": "phone", "max": 3, "window": "1d"}
+      }
+    },
+    {
+      "name": "check_appointment_status", "type": "lookup_record", "entity": "appointment",
+      "description": "Check the status of the user's own appointment using the token number and the mobile number used for booking.",
+      "config": {"verify_field": "phone"}
+    },
+    {
+      "name": "cancel_appointment", "type": "update_record_status", "entity": "appointment",
+      "description": "Cancel the user's own booked appointment using the token number and the mobile number used for booking.",
+      "config": {"verify_field": "phone", "set_status": "Cancelled", "allowed_from": ["Booked"],
+                 "success_template": {"en": "Appointment {{token_no}} is cancelled.", "hi": "अपॉइंटमेंट {{token_no}} रद्द कर दिया गया है।"}}
+    },
+    {
+      "name": "request_callback", "type": "create_record", "entity": "enquiry",
+      "description": "Ask the help desk to call the user back about a question the bot cannot answer.",
+      "config": {
+        "steps": [
+          {"type": "validate"},
+          {"type": "generate_token", "format": "ENQ-{rand:6}", "target_field": "ticket_no"},
+          {"type": "insert_record"}
+        ],
+        "success_template": {"en": "Callback request {{ticket_no}} saved. Our help desk will call you.", "hi": "कॉलबैक अनुरोध {{ticket_no}} दर्ज हो गया।"},
+        "rate_limit": {"per": "phone", "max": 3, "window": "1d"}
+      }
+    }
+  ],
+  "records": {
+    "department": [
+      {"name": "General Medicine", "code": "OPD", "description": "General OPD for fever, infections, diabetes, blood pressure and general health problems.", "services": "Consultation, routine check-ups, vaccination, referrals", "opd_start": "09:00", "opd_end": "14:00", "working_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], "consultation_fee": 100, "daily_capacity": 40, "floor": "Ground floor, Counter 3"},
+      {"name": "Cardiology", "code": "CARD", "description": "Heart care: chest pain, ECG, echo, heart failure follow-up.", "services": "ECG, 2D Echo, TMT, cardiac consultation", "opd_start": "10:00", "opd_end": "13:00", "working_days": ["Mon", "Wed", "Fri"], "consultation_fee": 300, "daily_capacity": 20, "floor": "First floor"},
+      {"name": "Orthopaedics", "code": "ORTHO", "description": "Bones and joints: fractures, joint pain, back pain.", "services": "Fracture care, physiotherapy referral, joint replacement consultation", "opd_start": "09:30", "opd_end": "13:30", "working_days": ["Tue", "Thu", "Sat"], "consultation_fee": 250, "daily_capacity": 25, "floor": "First floor"},
+      {"name": "General Surgery", "code": "SURG", "description": "Surgical consultation for hernia, appendix, gall bladder and other operations.", "services": "Pre-operative consultation, minor procedures, surgery scheduling", "opd_start": "09:00", "opd_end": "12:00", "working_days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "consultation_fee": 200, "daily_capacity": 20, "floor": "Second floor"},
+      {"name": "Paediatrics", "code": "PAED", "description": "Child health from newborns to teenagers.", "services": "Child consultation, vaccination, growth monitoring", "opd_start": "09:00", "opd_end": "14:00", "working_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], "consultation_fee": 150, "daily_capacity": 30, "floor": "Ground floor"},
+      {"name": "Emergency", "code": "EMER", "description": "24x7 emergency and casualty. No appointment needed; call 108 in an emergency.", "services": "Trauma care, ambulance, emergency medicine", "opd_start": "00:00", "opd_end": "23:59", "working_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "consultation_fee": 0, "daily_capacity": 0, "floor": "Ground floor, Gate 1"}
+    ],
+    "doctor": [
+      {"name": "Dr. Meera Sharma", "department": "OPD", "qualification": "MBBS, MD (Medicine)", "available_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], "timing": "09:00-14:00"},
+      {"name": "Dr. Arjun Rao", "department": "CARD", "qualification": "MD, DM (Cardiology)", "available_days": ["Mon", "Wed", "Fri"], "timing": "10:00-13:00"},
+      {"name": "Dr. Sana Khan", "department": "ORTHO", "qualification": "MS (Ortho)", "available_days": ["Tue", "Thu", "Sat"], "timing": "09:30-13:30"},
+      {"name": "Dr. Vikram Singh", "department": "SURG", "qualification": "MS (General Surgery)", "available_days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "timing": "09:00-12:00"},
+      {"name": "Dr. Priya Nair", "department": "PAED", "qualification": "MD (Paediatrics)", "available_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], "timing": "09:00-14:00"}
+    ]
+  }
+}

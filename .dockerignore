@@ -1,0 +1,12 @@
+# Build context for the `web` image (admin + widget). The api image uses ./backend.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+backend
+docs
+samples
+docker
+.env
+.git
+.claude
+**/.local

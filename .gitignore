@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+*.pyc
+.DS_Store
+*.tsbuildinfo
+backend/data/
+.local/
+backups/
+.ruff_cache/
+*.log
+.claude/settings.local.json
+.env.*
+!.env.example

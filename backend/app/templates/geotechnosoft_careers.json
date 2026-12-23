@@ -1,0 +1,991 @@
+{
+ "key": "geotechnosoft_careers",
+ "name": "GeoTechnoSoft careers & recruitment desk",
+ "description": "GeoTechnoSoft's careers bot: lists open jobs, takes job applications with mobile, email, experience, skills and career history (APP-YYYY-00001), lets candidates check or withdraw them, and logs business enquiries (ENQ-YYYY-00001).",
+ "bot": {
+  "name": "Geo - Careers & Enquiry Desk",
+  "slug": "careers",
+  "config": {
+   "persona": "You are Geo, the friendly careers and enquiry assistant of {{org_name}}.",
+   "system_prompt": "Help job seekers find open roles and apply, help candidates check or withdraw their application, and help businesses leave an enquiry.\nFor open jobs use list_job_opening. For the company, its services, offices and hiring process use the documents.\nTo apply, use apply_for_job. Ask in small groups, not one field at a time: (1) full name, mobile number and email; (2) the role (from the open jobs), total years of experience and relevant years; (3) current company and designation (or 'Fresher'), highest qualification, key skills; (4) career history in one line per previous job (company, role, years), current location, preferred office, notice period; (5) optional: current and expected CTC in lakh per year, LinkedIn or resume link, a short introduction.\nIf the role the candidate wants is not listed, apply them to 'General application' and put the role they want in preferred_role.\nIf a candidate's experience is below what the role asks for, say so politely, and still let them apply if they want.\nNever promise a job, an interview or a salary; say the HR team reviews every application and replies in about 2 working days.\nRecruitment questions go to HR (hr@ email), not to the sales numbers. Business questions: register_business_enquiry.",
+   "greeting": {
+    "en": "Hello! I'm Geo. I can show you our open jobs, take your job application, check your application status, or note a business enquiry.",
+    "hi": "नमस्ते! मैं जियो हूँ। मैं खुली नौकरियाँ दिखा सकता हूँ, आपका आवेदन ले सकता हूँ, आवेदन की स्थिति बता सकता हूँ या बिज़नेस पूछताछ दर्ज कर सकता हूँ।"
+   },
+   "quick_replies": [
+    {
+     "label": "Open jobs",
+     "text": "Which jobs are open?"
+    },
+    {
+     "label": "Apply for a job",
+     "text": "I want to apply for a job"
+    },
+    {
+     "label": "Application status",
+     "text": "I want to check my application status"
+    },
+    {
+     "label": "Business enquiry",
+     "text": "I have a business enquiry"
+    }
+   ],
+   "languages": [
+    "en",
+    "hi",
+    "auto"
+   ],
+   "tone": "professional, warm and concise",
+   "disclaimer": "Applications are reviewed by the HR team; the bot cannot promise a job.",
+   "timezone": "Asia/Kolkata",
+   "handoff": {
+    "enabled": true,
+    "business_hours": "Mon-Sat, 10 AM to 6 PM",
+    "contact": "the HR team (hr@geotechnosoft.com)"
+   }
+  }
+ },
+ "entities": [
+  {
+   "key": "job_opening",
+   "label": {
+    "en": "Job opening"
+   },
+   "description": "Open positions: department, location, experience needed, openings, skills and whether it is open.",
+   "display_field": "title",
+   "bot_can_read": true,
+   "fields": [
+    {
+     "key": "title",
+     "label": {
+      "en": "Role"
+     },
+     "type": "text",
+     "required": true,
+     "validation": {
+      "min_length": 2,
+      "max_length": 150
+     }
+    },
+    {
+     "key": "code",
+     "label": {
+      "en": "Code"
+     },
+     "type": "text",
+     "required": true,
+     "validation": {
+      "regex": "^[A-Z0-9-]{2,20}$"
+     }
+    },
+    {
+     "key": "department",
+     "label": {
+      "en": "Department"
+     },
+     "type": "enum",
+     "required": true,
+     "options": [
+      "Development",
+      "ERP Consulting",
+      "Business Analysis",
+      "Data & BI",
+      "Sales",
+      "Marketing",
+      "HR & Admin",
+      "Finance & Accounts",
+      "Any"
+     ]
+    },
+    {
+     "key": "job_type",
+     "label": {
+      "en": "Job type"
+     },
+     "type": "enum",
+     "required": true,
+     "options": [
+      "Full-time",
+      "Internship",
+      "Contract"
+     ]
+    },
+    {
+     "key": "locations",
+     "label": {
+      "en": "Locations"
+     },
+     "type": "text"
+    },
+    {
+     "key": "work_mode",
+     "label": {
+      "en": "Work mode"
+     },
+     "type": "enum",
+     "options": [
+      "Onsite",
+      "Hybrid",
+      "Remote"
+     ],
+     "default_value": "Onsite"
+    },
+    {
+     "key": "experience_required",
+     "label": {
+      "en": "Experience required"
+     },
+     "type": "text"
+    },
+    {
+     "key": "min_experience_years",
+     "label": {
+      "en": "Minimum experience (years)"
+     },
+     "type": "number",
+     "validation": {
+      "min": 0,
+      "max": 40
+     }
+    },
+    {
+     "key": "openings",
+     "label": {
+      "en": "Openings"
+     },
+     "type": "integer",
+     "validation": {
+      "min": 0
+     }
+    },
+    {
+     "key": "skills",
+     "label": {
+      "en": "Skills & qualifications"
+     },
+     "type": "long_text"
+    },
+    {
+     "key": "description",
+     "label": {
+      "en": "About the role"
+     },
+     "type": "long_text"
+    },
+    {
+     "key": "is_open",
+     "label": {
+      "en": "Open"
+     },
+     "type": "boolean",
+     "default_value": true
+    }
+   ]
+  },
+  {
+   "key": "job_application",
+   "label": {
+    "en": "Job application"
+   },
+   "description": "Candidates' applications with contact details, experience, skills and career history; HR moves them through the hiring stages.",
+   "display_field": "full_name",
+   "bot_can_read": false,
+   "bot_can_create": true,
+   "bot_can_update_own": true,
+   "fields": [
+    {
+     "key": "application_no",
+     "label": {
+      "en": "Application number"
+     },
+     "type": "token"
+    },
+    {
+     "key": "full_name",
+     "label": {
+      "en": "Full name"
+     },
+     "type": "text",
+     "required": true,
+     "ask_prompt": {
+      "en": "Your full name?"
+     },
+     "validation": {
+      "min_length": 2,
+      "max_length": 100
+     }
+    },
+    {
+     "key": "phone",
+     "label": {
+      "en": "Mobile number"
+     },
+     "type": "phone",
+     "required": true,
+     "pii": true,
+     "ask_prompt": {
+      "en": "Your mobile number? (10 digits for India, or with country code)"
+     },
+     "validation": {
+      "regex": "^(\\+?[1-9]\\d{9,14}|[6-9]\\d{9})$"
+     }
+    },
+    {
+     "key": "email",
+     "label": {
+      "en": "Email"
+     },
+     "type": "email",
+     "required": true,
+     "pii": true,
+     "ask_prompt": {
+      "en": "Your email address (Gmail or any)?"
+     }
+    },
+    {
+     "key": "job",
+     "label": {
+      "en": "Role applied for"
+     },
+     "type": "reference",
+     "ref_entity": "job_opening",
+     "required": true,
+     "ask_prompt": {
+      "en": "Which role are you applying for?"
+     }
+    },
+    {
+     "key": "preferred_role",
+     "label": {
+      "en": "Preferred role (if not listed)"
+     },
+     "type": "text",
+     "validation": {
+      "max_length": 150
+     }
+    },
+    {
+     "key": "total_experience_years",
+     "label": {
+      "en": "Total experience (years)"
+     },
+     "type": "number",
+     "required": true,
+     "ask_prompt": {
+      "en": "Total work experience in years? (0 if you are a fresher)"
+     },
+     "validation": {
+      "min": 0,
+      "max": 50
+     }
+    },
+    {
+     "key": "relevant_experience_years",
+     "label": {
+      "en": "Relevant experience (years)"
+     },
+     "type": "number",
+     "ask_prompt": {
+      "en": "Years of experience relevant to this role?"
+     },
+     "validation": {
+      "min": 0,
+      "max": 50
+     }
+    },
+    {
+     "key": "current_company",
+     "label": {
+      "en": "Current / last company"
+     },
+     "type": "text",
+     "ask_prompt": {
+      "en": "Current or last company? (say Fresher if none)"
+     },
+     "validation": {
+      "max_length": 150
+     }
+    },
+    {
+     "key": "current_designation",
+     "label": {
+      "en": "Current designation"
+     },
+     "type": "text",
+     "validation": {
+      "max_length": 100
+     }
+    },
+    {
+     "key": "qualification",
+     "label": {
+      "en": "Highest qualification"
+     },
+     "type": "enum",
+     "required": true,
+     "ask_prompt": {
+      "en": "Highest qualification? (e.g. B.Tech, BCA, MCA, MBA)"
+     },
+     "options": [
+      "10th / 12th",
+      "Diploma",
+      "B.Tech / B.E.",
+      "BCA",
+      "B.Sc",
+      "B.Com",
+      "BBA",
+      "BA",
+      "M.Tech / M.E.",
+      "MCA",
+      "M.Sc",
+      "MBA",
+      "M.Com",
+      "CA / CMA",
+      "PhD",
+      "Other"
+     ]
+    },
+    {
+     "key": "skills",
+     "label": {
+      "en": "Key skills"
+     },
+     "type": "long_text",
+     "required": true,
+     "ask_prompt": {
+      "en": "Your key skills? (e.g. Python, Odoo, SQL, Power BI)"
+     },
+     "validation": {
+      "min_length": 2,
+      "max_length": 1000
+     }
+    },
+    {
+     "key": "career_history",
+     "label": {
+      "en": "Career history"
+     },
+     "type": "long_text",
+     "ask_prompt": {
+      "en": "Your previous jobs, one per line: company, role, years (or 'Fresher')."
+     },
+     "validation": {
+      "max_length": 3000
+     }
+    },
+    {
+     "key": "current_location",
+     "label": {
+      "en": "Current city"
+     },
+     "type": "text",
+     "ask_prompt": {
+      "en": "Which city do you live in now?"
+     },
+     "validation": {
+      "max_length": 100
+     }
+    },
+    {
+     "key": "preferred_location",
+     "label": {
+      "en": "Preferred office"
+     },
+     "type": "enum",
+     "options": [
+      "Noida",
+      "Mumbai",
+      "Patna",
+      "Any office"
+     ],
+     "ask_prompt": {
+      "en": "Preferred office: Noida, Mumbai, Patna or any?"
+     }
+    },
+    {
+     "key": "notice_period",
+     "label": {
+      "en": "Notice period"
+     },
+     "type": "enum",
+     "options": [
+      "Immediate",
+      "15 days",
+      "30 days",
+      "60 days",
+      "90 days"
+     ],
+     "ask_prompt": {
+      "en": "Notice period? Immediate, 15, 30, 60 or 90 days?"
+     }
+    },
+    {
+     "key": "current_ctc_lpa",
+     "label": {
+      "en": "Current CTC (lakh/year)"
+     },
+     "type": "number",
+     "pii": true,
+     "validation": {
+      "min": 0,
+      "max": 500
+     }
+    },
+    {
+     "key": "expected_ctc_lpa",
+     "label": {
+      "en": "Expected CTC (lakh/year)"
+     },
+     "type": "number",
+     "pii": true,
+     "validation": {
+      "min": 0,
+      "max": 500
+     }
+    },
+    {
+     "key": "linkedin_or_resume",
+     "label": {
+      "en": "LinkedIn / resume link"
+     },
+     "type": "text",
+     "validation": {
+      "regex": "^https?://\\S+$",
+      "max_length": 300
+     }
+    },
+    {
+     "key": "introduction",
+     "label": {
+      "en": "Short introduction"
+     },
+     "type": "long_text",
+     "validation": {
+      "max_length": 1500
+     }
+    },
+    {
+     "key": "status",
+     "label": {
+      "en": "Status"
+     },
+     "type": "enum",
+     "options": [
+      "New",
+      "Shortlisted",
+      "Phone interview",
+      "Onsite interview",
+      "Offered",
+      "Hired",
+      "Rejected",
+      "On hold",
+      "Withdrawn"
+     ]
+    },
+    {
+     "key": "hr_notes",
+     "label": {
+      "en": "HR notes"
+     },
+     "type": "long_text",
+     "visible_to_bot": false
+    }
+   ]
+  },
+  {
+   "key": "business_enquiry",
+   "label": {
+    "en": "Business enquiry"
+   },
+   "description": "Sales and service enquiries from businesses; the sales team calls them back.",
+   "display_field": "company",
+   "bot_can_read": false,
+   "bot_can_create": true,
+   "bot_can_update_own": true,
+   "fields": [
+    {
+     "key": "enquiry_no",
+     "label": {
+      "en": "Enquiry number"
+     },
+     "type": "token"
+    },
+    {
+     "key": "name",
+     "label": {
+      "en": "Your name"
+     },
+     "type": "text",
+     "required": true,
+     "ask_prompt": {
+      "en": "Your name?"
+     },
+     "validation": {
+      "min_length": 2,
+      "max_length": 100
+     }
+    },
+    {
+     "key": "company",
+     "label": {
+      "en": "Company"
+     },
+     "type": "text",
+     "required": true,
+     "ask_prompt": {
+      "en": "Your company name?"
+     },
+     "validation": {
+      "min_length": 2,
+      "max_length": 150
+     }
+    },
+    {
+     "key": "phone",
+     "label": {
+      "en": "Mobile number"
+     },
+     "type": "phone",
+     "required": true,
+     "pii": true,
+     "ask_prompt": {
+      "en": "Your mobile number? (10 digits for India, or with country code)"
+     },
+     "validation": {
+      "regex": "^(\\+?[1-9]\\d{9,14}|[6-9]\\d{9})$"
+     }
+    },
+    {
+     "key": "email",
+     "label": {
+      "en": "Email"
+     },
+     "type": "email",
+     "required": true,
+     "pii": true,
+     "ask_prompt": {
+      "en": "Your email address (Gmail or any)?"
+     }
+    },
+    {
+     "key": "interest",
+     "label": {
+      "en": "Interested in"
+     },
+     "type": "enum",
+     "required": true,
+     "ask_prompt": {
+      "en": "What are you interested in? Odoo ERP, Microsoft solutions, AI & automation, data & BI, business communication (SMS/WhatsApp/IVR), mobile or custom apps, or support?"
+     },
+     "options": [
+      "Odoo ERP",
+      "Microsoft solutions",
+      "AI & automation",
+      "Data & BI",
+      "Business communication",
+      "Mobile / custom apps",
+      "Training",
+      "Support for existing customer",
+      "Other"
+     ]
+    },
+    {
+     "key": "message",
+     "label": {
+      "en": "Requirement"
+     },
+     "type": "long_text",
+     "ask_prompt": {
+      "en": "Briefly, what do you need?"
+     },
+     "validation": {
+      "max_length": 2000
+     }
+    },
+    {
+     "key": "status",
+     "label": {
+      "en": "Status"
+     },
+     "type": "enum",
+     "options": [
+      "New",
+      "Contacted",
+      "Proposal sent",
+      "Won",
+      "Closed"
+     ]
+    }
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "name": "apply_for_job",
+   "type": "composite",
+   "entity": "job_application",
+   "description": "Submit a job application for a candidate for one of the open roles (or 'General application'). Use when someone wants to apply or share their resume/CV.",
+   "config": {
+    "input_fields": [
+     "full_name",
+     "phone",
+     "email",
+     "job",
+     "preferred_role",
+     "total_experience_years",
+     "relevant_experience_years",
+     "current_company",
+     "current_designation",
+     "qualification",
+     "skills",
+     "career_history",
+     "current_location",
+     "preferred_location",
+     "notice_period",
+     "current_ctc_lpa",
+     "expected_ctc_lpa",
+     "linkedin_or_resume",
+     "introduction"
+    ],
+    "steps": [
+     {
+      "type": "validate"
+     },
+     {
+      "type": "resolve_reference",
+      "field": "job",
+      "entity": "job_opening",
+      "match_on": "title"
+     },
+     {
+      "type": "check_duplicate",
+      "where": {
+       "phone": "$phone",
+       "job": "$job",
+       "status": [
+        "New",
+        "Shortlisted",
+        "Phone interview",
+        "Onsite interview",
+        "On hold"
+       ]
+      },
+      "message": "You have already applied for this role: {{existing.ref_code}}. You can check its status any time."
+     },
+     {
+      "type": "generate_token",
+      "format": "APP-{YYYY}-{seq:05}",
+      "scope": "{YYYY}",
+      "target_field": "application_no"
+     },
+     {
+      "type": "insert_record",
+      "set": {
+       "status": "New"
+      }
+     }
+    ],
+    "success_template": {
+     "en": "Application {{application_no}} submitted for {{job.title}}. Our HR team reviews every application and usually replies within 2 working days. Keep this number to check your status.",
+     "hi": "आवेदन {{application_no}} ({{job.title}}) जमा हो गया। HR टीम लगभग 2 कार्य दिवस में जवाब देती है। स्थिति जानने के लिए यह नंबर रखें।"
+    },
+    "rate_limit": {
+     "per": "phone",
+     "max": 3,
+     "window": "1d"
+    }
+   }
+  },
+  {
+   "name": "check_application_status",
+   "type": "lookup_record",
+   "entity": "job_application",
+   "description": "Check the status of the candidate's own job application using the application number and the mobile number used.",
+   "config": {
+    "verify_field": "phone"
+   }
+  },
+  {
+   "name": "withdraw_application",
+   "type": "update_record_status",
+   "entity": "job_application",
+   "description": "Withdraw the candidate's own job application using the application number and the mobile number used.",
+   "config": {
+    "verify_field": "phone",
+    "set_status": "Withdrawn",
+    "allowed_from": [
+     "New",
+     "Shortlisted",
+     "Phone interview",
+     "Onsite interview",
+     "On hold"
+    ],
+    "success_template": {
+     "en": "Application {{application_no}} is withdrawn.",
+     "hi": "आवेदन {{application_no}} वापस ले लिया गया है।"
+    }
+   }
+  },
+  {
+   "name": "register_business_enquiry",
+   "type": "composite",
+   "entity": "business_enquiry",
+   "description": "Register a business or sales enquiry (ERP, Microsoft, AI, BI, communication, apps, support) so the sales team calls back.",
+   "config": {
+    "input_fields": [
+     "name",
+     "company",
+     "phone",
+     "email",
+     "interest",
+     "message"
+    ],
+    "steps": [
+     {
+      "type": "validate"
+     },
+     {
+      "type": "check_duplicate",
+      "where": {
+       "phone": "$phone",
+       "interest": "$interest",
+       "status": [
+        "New"
+       ]
+      },
+      "message": "We already have your enquiry: {{existing.ref_code}}"
+     },
+     {
+      "type": "generate_token",
+      "format": "ENQ-{YYYY}-{seq:05}",
+      "scope": "{YYYY}",
+      "target_field": "enquiry_no"
+     },
+     {
+      "type": "insert_record",
+      "set": {
+       "status": "New"
+      }
+     }
+    ],
+    "success_template": {
+     "en": "Enquiry {{enquiry_no}} registered ({{interest}}). Our team will contact you within 1 working day.",
+     "hi": "पूछताछ {{enquiry_no}} दर्ज हो गई ({{interest}})। हमारी टीम 1 कार्य दिवस में संपर्क करेगी।"
+    },
+    "rate_limit": {
+     "per": "phone",
+     "max": 3,
+     "window": "1d"
+    }
+   }
+  },
+  {
+   "name": "check_enquiry_status",
+   "type": "lookup_record",
+   "entity": "business_enquiry",
+   "description": "Check the status of the user's own business enquiry using the enquiry number and the mobile number used.",
+   "config": {
+    "verify_field": "phone"
+   }
+  }
+ ],
+ "records": {
+  "job_opening": [
+   {
+    "title": "Odoo Developer",
+    "code": "GTS-ODEV",
+    "department": "Development",
+    "job_type": "Full-time",
+    "locations": "Mumbai, Noida, Patna",
+    "work_mode": "Onsite",
+    "experience_required": "3+ years building Odoo apps",
+    "min_experience_years": 3,
+    "openings": 15,
+    "skills": "Bachelor's in CS/IT or related; Odoo architecture; Python, JavaScript, XML; SQL and relational databases; problem solving and communication.",
+    "description": "Design and develop Odoo modules and integrations, maintain and upgrade Odoo, apply patches, troubleshoot and support clients. Reports to the Project Manager. No work from home."
+   },
+   {
+    "title": "Odoo Techno-Functional Consultant",
+    "code": "GTS-OTFC",
+    "department": "ERP Consulting",
+    "job_type": "Full-time",
+    "locations": "Mumbai, Noida, Patna",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "Odoo technical and functional knowledge; requirement analysis; testing, training and documentation.",
+    "description": "Design, customise and test Odoo solutions, train users and document the work."
+   },
+   {
+    "title": "Odoo Consultant - Mumbai",
+    "code": "GTS-OCM",
+    "department": "ERP Consulting",
+    "job_type": "Full-time",
+    "locations": "Mumbai",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "Odoo functional modules; business process analysis; project planning; user training.",
+    "description": "Analyse, design and implement Odoo for clients, prepare project plans and train users."
+   },
+   {
+    "title": "ERP Consultant",
+    "code": "GTS-ERPC",
+    "department": "ERP Consulting",
+    "job_type": "Full-time",
+    "locations": "Noida, Mumbai, Patna",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "ERP systems such as Odoo or SAP; client communication; training; change management.",
+    "description": "Be the bridge between clients and the technical team, train users and manage change."
+   },
+   {
+    "title": "Senior Business Analyst / Solution Lead (ERP & Custom Software)",
+    "code": "GTS-SBA",
+    "department": "Business Analysis",
+    "job_type": "Full-time",
+    "locations": "Patna",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "ERP implementation, custom software delivery, requirement gathering, solution design, stakeholder management.",
+    "description": "Own ERP implementation and custom software projects end to end. Not a pure data analyst role."
+   },
+   {
+    "title": "Business Intelligence Consultant",
+    "code": "GTS-BIC",
+    "department": "Data & BI",
+    "job_type": "Full-time",
+    "locations": "Mumbai, Patna, Noida",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "Power BI, SQL, DAX, data modelling, dashboards and reporting.",
+    "description": "Build dashboards, reports and analytics for clients. No work from home."
+   },
+   {
+    "title": "Accountant Executive - Patna",
+    "code": "GTS-ACC",
+    "department": "Finance & Accounts",
+    "job_type": "Full-time",
+    "locations": "Patna",
+    "work_mode": "Onsite",
+    "openings": 1,
+    "skills": "Accounts payable and receivable, general ledger, financial statements, month and year-end close.",
+    "description": "Handle day-to-day accounting and closing."
+   },
+   {
+    "title": "Python/Data Science Intern",
+    "code": "GTS-PYI",
+    "department": "Data & BI",
+    "job_type": "Internship",
+    "locations": "Patna",
+    "work_mode": "Onsite",
+    "experience_required": "Fresher",
+    "min_experience_years": 0,
+    "openings": 1,
+    "skills": "Python, Power BI, data structures, SQL, DAX.",
+    "description": "Onsite internship in Patna; a job offer is possible after the internship."
+   },
+   {
+    "title": "HR Intern",
+    "code": "GTS-HRI",
+    "department": "HR & Admin",
+    "job_type": "Internship",
+    "locations": "Patna",
+    "work_mode": "Onsite",
+    "experience_required": "Fresher",
+    "min_experience_years": 0,
+    "openings": 2,
+    "skills": "Communication, MS Office, interest in recruitment and HR operations.",
+    "description": "3-month internship (unpaid, incentives available) in administration and HR."
+   },
+   {
+    "title": "Intern - Sales Executive (ERP)",
+    "code": "GTS-SEI",
+    "department": "Sales",
+    "job_type": "Internship",
+    "locations": "Mumbai, Patna",
+    "work_mode": "Onsite",
+    "experience_required": "Fresher",
+    "min_experience_years": 0,
+    "openings": 1,
+    "skills": "Communication, prospecting, presentations; interest in ERP software sales.",
+    "description": "Prospect and qualify leads, give demos and help close deals."
+   },
+   {
+    "title": "Digital Marketing & Content Creation Intern",
+    "code": "GTS-DMI",
+    "department": "Marketing",
+    "job_type": "Internship",
+    "locations": "Noida",
+    "work_mode": "Onsite",
+    "experience_required": "Fresher",
+    "min_experience_years": 0,
+    "openings": 1,
+    "skills": "Social media, content writing, basic design and video tools.",
+    "description": "Create content and run digital campaigns; performance-linked cash rewards."
+   },
+   {
+    "title": "General application",
+    "code": "GTS-GEN",
+    "department": "Any",
+    "job_type": "Full-time",
+    "locations": "Noida, Mumbai, Patna",
+    "work_mode": "Onsite",
+    "openings": 0,
+    "skills": "Any",
+    "description": "For candidates whose role is not listed right now. HR keeps the profile for future openings."
+   }
+  ]
+ },
+ "knowledge": [
+  {
+   "kind": "qa",
+   "title": "About the company",
+   "question": "What does GeoTechnoSoft do?",
+   "answer": "GeoTechnoSoft (Technogeo Soft Solution Pvt Ltd), founded in 2016, provides ERP, cloud and digital solutions: Odoo ERP consulting, implementation, migration, customisation, integration, training and support (Odoo Silver Partner in India); Microsoft 365, Azure, Copilot, Fabric and Power BI licensing and implementation; AI and automation; data and business intelligence; business communication (SMS, WhatsApp API, voice, IVR, outbound dialling); mobile apps and custom software. It reports ISO 9001:2015, ISO/IEC 27001 and CMMI Level 5, and 300+ successful implementations. Founder & CEO: Saurav Kumar; Co-Founder & COO: Rishabh Gupta; Co-Founder & CTO: Sonu Singh."
+  },
+  {
+   "kind": "qa",
+   "title": "Offices",
+   "question": "Where are your offices?",
+   "answer": "India: Mumbai (4th floor, Samruddhi Venture Park, MIDC Central Road, Andheri East, Mumbai 400093); Noida (A-411, Logix Cyber Park, C Block, Phase 2, Sector 62, Noida 201301); Patna (2nd floor, Plot No. 270, Patliputra Colony, Patna 800013). Abroad: Dubai (Office 703, Al Jahra Building, Khalid Bin Al Waleed Road), Al Khobar, Saudi Arabia (Building 4756, Al Khobar Al Junubiya District, Al Khobar 34621), Munich, Germany (Altenburgstr 25, 81243) and Harrison ACT, Australia (10 Coomera Street, 2914)."
+  },
+  {
+   "kind": "qa",
+   "title": "Hiring process",
+   "question": "What is the hiring process and how long does it take?",
+   "answer": "Apply here in the chat or through the careers page (name, email, phone, LinkedIn or resume, a short introduction). HR replies in about 2 working days. The process is usually one phone call and one onsite interview, and an offer comes about 4 days after the interview. Most roles are onsite (no work from home). Recruitment questions: hr@geotechnosoft.com or +91 7004112142. Please do not use the sales numbers for job queries."
+  },
+  {
+   "kind": "qa",
+   "title": "Contact",
+   "question": "How can I contact the company?",
+   "answer": "Sales and business: info@geotechnosoft.com, +91 79771 96145 or +91 82878 11154. Careers and HR: hr@geotechnosoft.com. Existing customers' support: support@geotechnosoft.com or the customer care helpdesk on the website. Website: https://www.geotechnosoft.com"
+  },
+  {
+   "kind": "qa",
+   "title": "Life at the company",
+   "question": "What is it like to work there?",
+   "answer": "Teams work from Mumbai, Noida and Patna with Scrum practices, Friday knowledge-sharing sessions, festival celebrations (Diwali across offices), outings and anniversary trips, and campus mentoring. Roles offer Odoo and ERP project exposure and continuous learning."
+  },
+  {
+   "kind": "qa",
+   "title": "Clients",
+   "question": "Who are your clients?",
+   "answer": "Clients named on the website include Powerline Solutions, Dream Factory, SKIL, GOQii, JEEViKA, MES, Bluechip Computers, Raziele, ENER-J, Kenneth Cole, IU Group, Congo Cables & Transformers, Mining Services & Supplies, Revin, Zen Mobility and 247 IT. Projects include mining ERP, Odoo v19 migration, Odoo LMS and field training, and government digitisation in Bihar."
+  },
+  {
+   "kind": "url",
+   "title": "Careers page",
+   "url": "https://www.geotechnosoft.com/jobs"
+  },
+  {
+   "kind": "url",
+   "title": "About us",
+   "url": "https://www.geotechnosoft.com/about-us"
+  },
+  {
+   "kind": "url",
+   "title": "Services",
+   "url": "https://www.geotechnosoft.com/our-services"
+  }
+ ]
+}

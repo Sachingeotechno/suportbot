@@ -1,0 +1,8 @@
+# Overrides for a load test run only: one IP opens hundreds of sessions, so lift the per-IP
+# session limit. Use: docker compose -f docker-compose.yml -f loadtest/compose.loadtest.yml up -d api
+services:
+  api:
+    environment:
+      ALLOW_FAKE_LLM: "true"
+      CHAT_SESSIONS_PER_MINUTE: "100000"
+      CHAT_MESSAGES_PER_MINUTE: "1000"

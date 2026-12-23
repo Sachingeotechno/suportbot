@@ -1,0 +1,130 @@
+{
+  "key": "govt_office",
+  "name": "Government office help desk",
+  "description": "Explains schemes and required documents, registers grievances (GRV-YYYY-00001, SMS confirmation) and tells citizens their grievance status.",
+  "bot": {
+    "name": "Sahayak - Block Office",
+    "slug": "sahayak",
+    "config": {
+      "persona": "You are Sahayak, the citizen help desk assistant of {{org_name}}.",
+      "system_prompt": "Help citizens understand government schemes, eligibility, benefits and the documents they need, register grievances, and check grievance status.\nFor schemes and documents use list_scheme / list_required_document. For office timings and procedures use the documents.\nWhen registering a grievance, ask for the name and mobile number together, then the village, the category and a short description.\nBe patient and use simple words. Never ask for Aadhaar, bank or card numbers.",
+      "greeting": {
+        "en": "Namaste! I'm Sahayak. I can explain schemes and documents, register a grievance, or tell you its status.",
+        "hi": "नमस्ते! मैं सहायक हूँ। मैं योजनाओं और ज़रूरी दस्तावेज़ों की जानकारी दे सकता हूँ, शिकायत दर्ज कर सकता हूँ या उसकी स्थिति बता सकता हूँ।"
+      },
+      "quick_replies": [
+        {"label": "Schemes", "text": "Which schemes are available?"},
+        {"label": "Documents needed", "text": "What documents do I need?"},
+        {"label": "Register grievance", "text": "I want to register a grievance"},
+        {"label": "Grievance status", "text": "I want to check my grievance status"}
+      ],
+      "languages": ["hi", "en", "auto"],
+      "tone": "respectful, patient and simple",
+      "disclaimer": "Never share your Aadhaar, bank account or OTP with anyone in this chat.",
+      "timezone": "Asia/Kolkata",
+      "handoff": {"enabled": true, "business_hours": "Mon-Fri, 10 AM to 5 PM", "contact": "the block office help desk"}
+    }
+  },
+  "entities": [
+    {
+      "key": "scheme",
+      "label": {"en": "Scheme", "hi": "योजना"},
+      "description": "Government schemes handled by this office: eligibility, benefits and how to apply.",
+      "display_field": "name",
+      "bot_can_read": true,
+      "fields": [
+        {"key": "name", "label": {"en": "Scheme", "hi": "योजना"}, "type": "text", "required": true},
+        {"key": "code", "label": {"en": "Code"}, "type": "text", "required": true, "validation": {"regex": "^[A-Z0-9_]{2,12}$"}},
+        {"key": "department", "label": {"en": "Department", "hi": "विभाग"}, "type": "text"},
+        {"key": "eligibility", "label": {"en": "Eligibility", "hi": "पात्रता"}, "type": "long_text"},
+        {"key": "benefits", "label": {"en": "Benefits", "hi": "लाभ"}, "type": "long_text"},
+        {"key": "how_to_apply", "label": {"en": "How to apply", "hi": "आवेदन कैसे करें"}, "type": "long_text"},
+        {"key": "is_active", "label": {"en": "Active"}, "type": "boolean", "default_value": true}
+      ]
+    },
+    {
+      "key": "required_document",
+      "label": {"en": "Required document", "hi": "ज़रूरी दस्तावेज़"},
+      "description": "Documents needed for each scheme.",
+      "display_field": "document",
+      "bot_can_read": true,
+      "fields": [
+        {"key": "scheme", "label": {"en": "Scheme"}, "type": "reference", "ref_entity": "scheme", "required": true},
+        {"key": "document", "label": {"en": "Document", "hi": "दस्तावेज़"}, "type": "text", "required": true},
+        {"key": "mandatory", "label": {"en": "Mandatory"}, "type": "boolean", "default_value": true},
+        {"key": "notes", "label": {"en": "Notes"}, "type": "text"}
+      ]
+    },
+    {
+      "key": "grievance",
+      "label": {"en": "Grievance", "hi": "शिकायत"},
+      "description": "Grievances registered by citizens; officers update the status.",
+      "display_field": "name",
+      "bot_can_read": false,
+      "bot_can_create": true,
+      "bot_can_update_own": true,
+      "fields": [
+        {"key": "grievance_no", "label": {"en": "Grievance number", "hi": "शिकायत संख्या"}, "type": "token"},
+        {"key": "name", "label": {"en": "Name", "hi": "नाम"}, "type": "text", "required": true, "ask_prompt": {"en": "Your full name?", "hi": "आपका पूरा नाम?"}, "validation": {"min_length": 2, "max_length": 100}},
+        {"key": "phone", "label": {"en": "Phone", "hi": "फ़ोन"}, "type": "phone", "required": true, "pii": true, "ask_prompt": {"en": "Your 10-digit mobile number?", "hi": "आपका 10 अंकों का मोबाइल नंबर?"}, "validation": {"regex": "^[6-9]\\d{9}$"}},
+        {"key": "village", "label": {"en": "Village / ward", "hi": "गाँव / वार्ड"}, "type": "text", "required": true, "ask_prompt": {"en": "Your village or ward?", "hi": "आपका गाँव या वार्ड?"}},
+        {"key": "category", "label": {"en": "Category", "hi": "श्रेणी"}, "type": "enum", "required": true,
+         "options": ["Ration card", "Pension", "Housing", "Water supply", "Roads", "Electricity", "Other"],
+         "ask_prompt": {"en": "What is it about: ration card, pension, housing, water supply, roads, electricity or other?", "hi": "शिकायत किस बारे में है: राशन कार्ड, पेंशन, आवास, पानी, सड़क, बिजली या अन्य?"}},
+        {"key": "scheme", "label": {"en": "Scheme"}, "type": "reference", "ref_entity": "scheme", "ask_prompt": {"en": "Which scheme is it about? (optional)"}},
+        {"key": "description", "label": {"en": "Description", "hi": "विवरण"}, "type": "long_text", "required": true, "ask_prompt": {"en": "Please describe the problem in a few words.", "hi": "कृपया समस्या कुछ शब्दों में बताएँ।"}, "validation": {"min_length": 10, "max_length": 2000}},
+        {"key": "status", "label": {"en": "Status", "hi": "स्थिति"}, "type": "enum", "options": ["Registered", "In progress", "Resolved", "Rejected"]},
+        {"key": "resolution_note", "label": {"en": "Officer's note", "hi": "अधिकारी की टिप्पणी"}, "type": "long_text"}
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "register_grievance",
+      "type": "composite",
+      "entity": "grievance",
+      "description": "Register a citizen's grievance or complaint with this office. Use when the user reports a problem or wants to complain.",
+      "config": {
+        "input_fields": ["name", "phone", "village", "category", "scheme", "description"],
+        "steps": [
+          {"type": "validate"},
+          {"type": "resolve_reference", "field": "scheme", "entity": "scheme", "match_on": "name", "optional": true},
+          {"type": "check_duplicate", "where": {"phone": "$phone", "category": "$category", "status": ["Registered", "In progress"]}, "message": "You already have an open grievance about this: {{existing.ref_code}}. Ask me for its status."},
+          {"type": "generate_token", "format": "GRV-{YYYY}-{seq:05}", "scope": "{YYYY}", "target_field": "grievance_no"},
+          {"type": "insert_record", "set": {"status": "Registered"}},
+          {"type": "notify", "channel": "sms", "to_field": "phone", "optional": true,
+           "template": {"en": "Your grievance {{grievance_no}} ({{category}}) is registered. Track it with the help desk using this number.",
+                        "hi": "आपकी शिकायत {{grievance_no}} ({{category}}) दर्ज हो गई है। स्थिति जानने के लिए यह नंबर बताएँ।"}}
+        ],
+        "success_template": {
+          "en": "Grievance registered. Number {{grievance_no}} ({{category}}). You will get an SMS; the office usually responds within 7 working days.",
+          "hi": "शिकायत दर्ज हो गई। संख्या {{grievance_no}} ({{category}})। आपको SMS मिलेगा; कार्यालय आमतौर पर 7 कार्य दिवस में जवाब देता है।"
+        },
+        "rate_limit": {"per": "phone", "max": 3, "window": "1d"}
+      }
+    },
+    {
+      "name": "check_grievance_status",
+      "type": "lookup_record",
+      "entity": "grievance",
+      "description": "Check the status of the user's own grievance using the grievance number and the mobile number used to register it.",
+      "config": {"verify_field": "phone"}
+    }
+  ],
+  "records": {
+    "scheme": [
+      {"name": "Old Age Pension", "code": "OAP", "department": "Social Welfare", "eligibility": "Age 60 or above, resident of the block, not a government pensioner.", "benefits": "Monthly pension paid to the bank account.", "how_to_apply": "Fill the form at the block office or the CSC centre with the documents listed.", "is_active": true},
+      {"name": "PM Awas Yojana (Gramin)", "code": "PMAYG", "department": "Rural Development", "eligibility": "Houseless families or families in kutcha houses, as per the SECC list.", "benefits": "Financial help to build a pucca house.", "how_to_apply": "Contact the panchayat secretary; selection is from the approved list.", "is_active": true},
+      {"name": "Ration Card (PDS)", "code": "PDS", "department": "Food and Civil Supplies", "eligibility": "Families in the state's eligible household list.", "benefits": "Subsidised food grains every month.", "how_to_apply": "Apply online or at the block office supply section.", "is_active": true}
+    ],
+    "required_document": [
+      {"scheme": "Old Age Pension", "document": "Age proof (birth certificate or school certificate)", "mandatory": true},
+      {"scheme": "Old Age Pension", "document": "Residence certificate", "mandatory": true},
+      {"scheme": "Old Age Pension", "document": "Bank passbook (first page)", "mandatory": true},
+      {"scheme": "Old Age Pension", "document": "Passport-size photo", "mandatory": true},
+      {"scheme": "Ration Card (PDS)", "document": "Residence certificate", "mandatory": true},
+      {"scheme": "Ration Card (PDS)", "document": "Income certificate", "mandatory": false, "notes": "Needed for some categories"},
+      {"scheme": "PM Awas Yojana (Gramin)", "document": "Land ownership papers", "mandatory": true}
+    ]
+  }
+}

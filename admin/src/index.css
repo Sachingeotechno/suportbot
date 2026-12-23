@@ -1,0 +1,4 @@
+@import "tailwindcss";
+
+/* Login screen (pages/Login.tsx): same typeface as the public landing page (landing/styles.css). */
+.sb-login { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }

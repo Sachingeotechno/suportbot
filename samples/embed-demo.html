@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>City Hospital — demo page with the chat widget</title>
+  <style>
+  p { overflow-wrap: anywhere; }
+    /* Deliberately aggressive host CSS: the widget's Shadow DOM must not be affected. */
+    * { font-family: Georgia, serif !important; color: #7c2d12; }
+    button { background: yellow !important; border: 4px solid red !important; }
+    body { margin: 0; padding: 24px; background: #fff7ed; }
+    h1 { font-size: 28px; }
+  </style>
+</head>
+<body>
+  <h1>City Hospital</h1>
+  <p>A plain HTML page. The chat button in the corner is the SupportBot widget.</p>
+  <p>Replace BOT_SLUG and PUBLIC_KEY, and add this page's origin to the key's allowed websites (Channels page).</p>
+  <script src="http://localhost:8080/widget.js" data-bot="BOT_SLUG" data-key="PUBLIC_KEY" async></script>
+</body>
+</html>

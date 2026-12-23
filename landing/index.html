@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SupportBot: answers the phone, books the appointment</title>
+  <meta name="description" content="SupportBot answers customers by phone, voice, web chat and WhatsApp, and takes bookings. Set it up without writing code." />
+  <meta name="theme-color" content="#0b3327" />
+  <link rel="stylesheet" href="/landing/styles.css?v=9" />
+  <script src="/landing/app.js?v=9" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="wordmark" href="/">SupportBot</a>
+    <nav aria-label="Sections">
+      <a href="#channels">Channels</a>
+      <a href="#setup">Setup</a>
+      <a href="#control">Control</a>
+    </nav>
+    <div class="head-actions">
+      <a class="head-login" href="/login">Log in</a>
+      <a class="btn btn-light btn-small" href="/signup">Sign up</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="hero">
+      <canvas id="voice" aria-hidden="true"></canvas>
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <h1>Answers the phone. Books the&nbsp;appointment.</h1>
+          <p>SupportBot talks to your customers by phone, voice, web chat and WhatsApp. You set it up from a screen, without writing code.</p>
+          <div class="actions">
+            <a class="btn btn-gold" href="/signup">Create your bot</a>
+            <a class="btn btn-line" href="#setup">See how it is set up</a>
+          </div>
+        </div>
+
+        <div class="slip" aria-hidden="true">
+          <div class="slip-head"><b>City Hospital</b><span>OPD appointment</span></div>
+          <dl>
+            <div><dt>Doctor</dt><dd data-fill="doctor">Dr. Mehta</dd></div>
+            <div><dt>Time</dt><dd data-fill="time">Tomorrow, 10:20</dd></div>
+            <div><dt>Patient</dt><dd data-fill="patient">Ramesh Kumar</dd></div>
+            <div><dt>Mobile</dt><dd data-fill="mobile">98765 43210</dd></div>
+          </dl>
+          <div class="slip-token"><span>Token</span><b data-fill="token">OPD-014</b></div>
+        </div>
+      </div>
+
+      <div class="caption">
+        <div class="caption-in" aria-hidden="true">
+          <span class="who" id="who">Bot</span>
+          <p id="line">Aapka token OPD-014 hai. SMS bhej diya hai.</p>
+          <time id="clock">0:41</time>
+        </div>
+        <button type="button" id="toggle" hidden>Pause</button>
+      </div>
+      <p class="sr">A sample phone call. A caller asks for an appointment with Dr. Mehta, gives the patient's name, confirms the details, and receives token OPD-014.</p>
+    </section>
+
+    <section class="channels" id="channels">
+      <div class="wrap">
+        <div class="intro">
+          <h2>They call, type or message. It is the same desk.</h2>
+          <p>One bot with one set of documents and forms behind every channel. Change an answer once and it changes everywhere.</p>
+        </div>
+
+        <div class="devices">
+          <figure>
+            <div class="phone call">
+              <div class="call-top"><b>City Hospital</b><span>0:38</span></div>
+              <div class="call-text">
+                <p>Ramesh Kumar, Dr. Mehta, kal 10:20.</p>
+                <p>Haan boliye, ya 1 dabaiye.</p>
+              </div>
+              <div class="keys">
+                <i class="hit">1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i><i>9</i><i>*</i><i>0</i><i>#</i>
+              </div>
+              <div class="hang"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14.5c5-5 13-5 18 0l-2.4 2.6-3.6-1.6v-2.6a11 11 0 0 0-6 0v2.6l-3.6 1.6z"/></svg></div>
+            </div>
+            <figcaption><b>Phone</b>Your number, answered day and night. Callers confirm by saying yes or pressing 1.</figcaption>
+          </figure>
+
+          <figure class="mid">
+            <div class="browser">
+              <div class="bar"><i></i><i></i><i></i><span>cityhospital.example</span></div>
+              <div class="site">
+                <b class="site-name">City Hospital</b>
+                <p class="site-title">OPD timings</p>
+                <ul>
+                  <li><span>Dr. Mehta</span><span>10:00 to 13:00</span></li>
+                  <li><span>Dr. Rao</span><span>11:00 to 15:00</span></li>
+                  <li><span>Dr. Iqbal</span><span>16:00 to 19:00</span></li>
+                </ul>
+              </div>
+              <div class="widget">
+                <div class="widget-top">City Hospital</div>
+                <div class="chat">
+                  <p class="me">yes tomorrow 10.40</p>
+                  <p>10:40 is free. Patient's name and mobile?</p>
+                  <p class="me">Ramesh Kumar 9876543210</p>
+                  <p>Ramesh Kumar, Dr. Mehta, tomorrow 10:40. Shall I book it?</p>
+                  <div class="confirm"><span>Confirm</span><span>Cancel</span></div>
+                </div>
+                <div class="type"><span>Type a message</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></div>
+              </div>
+            </div>
+            <figcaption><b>Your website</b>One script tag adds the chat. Visitors can also tap the microphone and talk.</figcaption>
+          </figure>
+
+          <figure>
+            <div class="phone wa">
+              <div class="wa-top"><b>City Hospital</b><span>WhatsApp</span></div>
+              <div class="chat">
+                <p class="me">Papa ke liye Dr. Mehta ka number lagana hai, kal</p>
+                <p>Kal 11:00 ka slot khaali hai. Patient ka naam aur mobile number bhej dijiye.</p>
+                <p class="me">Ramesh Kumar 9876543210</p>
+                <p>Ramesh Kumar, Dr. Mehta, kal 11:00. Confirm karein?</p>
+                <p class="me">Haan</p>
+                <p>Ho gaya. Token <b>OPD-016</b></p>
+              </div>
+            </div>
+            <figcaption><b>WhatsApp</b>On your own business number, in Hindi, English or a mix of both.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="setup" id="setup">
+      <div class="wrap">
+        <div class="intro">
+          <h2>What you set is what it says.</h2>
+          <p>Upload your documents, choose what to ask, and publish. Start from the hospital, school or government office template if you like.</p>
+        </div>
+        <div class="pairs">
+          <div class="pairs-head" aria-hidden="true"><span>On your screen</span><span>On the call</span></div>
+          <div class="pair">
+            <div class="set"><h3>Documents</h3><div class="ui files"><span>opd-timings.pdf</span><span>fees-2026.pdf</span></div></div>
+            <p class="say">Dr. Mehta kal das se ek baje tak milenge. Fees 500 rupaye hai.</p>
+          </div>
+          <div class="pair">
+            <div class="set"><h3>Questions to ask</h3><div class="ui fields"><span>Patient name<em>Required</em></span><span>Mobile number<em>Required</em></span></div></div>
+            <p class="say">Patient ka naam bataiye.</p>
+          </div>
+          <div class="pair">
+            <div class="set"><h3>Slots</h3><div class="ui slots"><span class="full">10:00</span><span class="on">10:20</span><span>10:40</span><span>11:00</span></div></div>
+            <p class="say">Das baje ka slot bhar gaya hai. 10:20 khaali hai.</p>
+          </div>
+          <div class="pair">
+            <div class="set"><h3>Token format</h3><div class="ui format"><span>OPD-</span><span>014</span></div></div>
+            <p class="say">Aapka token number hai OPD-014.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="control" id="control">
+      <div class="wrap control-grid">
+        <div>
+          <h2>Step in whenever you want.</h2>
+          <p class="lede">Staff see chats as they happen. Take one over, reply yourself, then hand it back to the bot.</p>
+          <dl class="spec">
+            <div><dt>Confirmation</dt><dd>Nothing is booked until the customer says yes.</dd></div>
+            <div><dt>Roles</dt><dd>Four levels, from view-only to admin, with optional two-step login.</dd></div>
+            <div><dt>Privacy</dt><dd>Each organisation's records are kept separate. Stored keys are encrypted.</dd></div>
+            <div><dt>Audit log</dt><dd>Who changed what, and when.</dd></div>
+          </dl>
+        </div>
+        <div class="inbox" role="img" aria-label="Illustration of the inbox: a staff member takes over a chat from the bot">
+          <div class="inbox-list">
+            <b>Inbox</b>
+            <div class="row on"><strong>Sunita Devi</strong><span>Report abhi tak nahi mili</span></div>
+            <div class="row"><strong>Ramesh Kumar</strong><span>Token OPD-014</span></div>
+            <div class="row"><strong>Arif Khan</strong><span>Dr. Rao ki timing?</span></div>
+            <div class="row"><strong>Pooja Singh</strong><span>Token OPD-013</span></div>
+          </div>
+          <div class="inbox-chat chat">
+            <p class="them">Meri blood report abhi tak nahi mili</p>
+            <p class="me">Main aapko hamare staff se jod raha hoon.</p>
+            <div class="joined">Neha took over</div>
+            <p class="me staff">Namaste Sunita ji, main Neha. Report taiyaar hai, counter 2 se le sakti hain.</p>
+            <p class="them">Dhanyavaad</p>
+            <div class="back">Hand back to bot</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="close">
+      <video id="film" autoplay muted loop playsinline preload="none" poster="/landing/media/hero-mono.jpg" aria-hidden="true" tabindex="-1">
+        <source src="/landing/media/hero-mono.mp4" type="video/mp4" />
+      </video>
+      <div class="wrap">
+        <h2>Let it take the next&nbsp;call.</h2>
+        <a class="btn btn-gold" href="/signup">Create your bot</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap"><span>SupportBot</span><span>Names and bookings on this page are examples.</span></div>
+  </footer>
+</body>
+</html>

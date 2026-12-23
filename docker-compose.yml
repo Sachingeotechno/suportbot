@@ -1,0 +1,81 @@
+# docker compose up --build   → admin on http://localhost:8080, API docs on http://localhost:8080/api/docs
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: supportbot
+      APP_DB_USER: ${APP_DB_USER:-supportbot}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-supportbot}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d supportbot"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-supportbot}:${APP_DB_PASSWORD:-supportbot}@postgres/supportbot
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # Healthy only after `alembic upgrade head` finished and uvicorn is serving.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker.run"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-supportbot}:${APP_DB_PASSWORD:-supportbot}@postgres/supportbot
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Nightly pg_dump + uploads tarball into ./backups (kept BACKUP_KEEP_DAYS days). See README "Backups".
+  backup:
+    image: pgvector/pgvector:pg16
+    entrypoint: ["/scripts/loop.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: supportbot
+      APP_DB_USER: ${APP_DB_USER:-supportbot}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./docker/backup:/scripts:ro
+      - ${BACKUP_PATH:-./backups}:/backups
+      - uploads:/data/uploads:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

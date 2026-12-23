@@ -1,0 +1,259 @@
+# Decisions
+
+Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
+
+1. **RLS bypass flag.** Policies allow `current_setting('app.bypass_rls') = 'on'` for platform work
+   (super admin, login/refresh, worker). App code sets it only in those paths; RLS is the backstop
+   for forgotten `org_id` filters, not the primary check. Tables use `FORCE ROW LEVEL SECURITY`
+   and the app connects as a non-superuser role (superusers bypass RLS).
+2. **Child tables without `org_id`** (`bot_versions`, `entity_fields`, `messages`, `sequences`) get
+   policies that check that the parent row is visible (`EXISTS` on the RLS-filtered parent), so
+   the §6 schema stays unchanged.
+3. **Users can read their own memberships** across orgs (`user_id = app.user_id`) so the org
+   switcher can list them; organizations are visible if current or a membership exists.
+4. **Org selection:** `/orgs/{org_id}/...` routes take the org from the path; all other
+   org-scoped routes take it from the `X-Org-Id` header.
+5. **Super admins** act in any org with effective role `super_admin` (above `org_admin`) without
+   a membership row.
+6. **Refresh tokens** are opaque random strings stored as SHA-256 in a new `refresh_tokens`
+   table (not in §6). Rotation on every refresh; re-use of a rotated token revokes all of that
+   user's tokens. Password change revokes all refresh tokens.
+7. **Invites without email (v1):** adding a member who has no account creates the user with a
+   temporary password, returned once in the API response. Same for password reset. An email/SMS
+   invite flow can replace this when a notification adapter exists.
+8. **Login rate limit (5/min/IP)** is an in-process limiter. Fine for one API process; move to a
+   Postgres counter (or Redis, per §3 "optional later") when the API runs multiple replicas.
+9. **Emails** are validated with a permissive pattern and stored lower-case (column stays
+   `citext`). Strict validators reject domains like `.local` that internal deployments use.
+10. **Compose `web` + `nginx` merged** into one `web` container (nginx serving the admin build
+    and proxying `/api`). §3 lists them separately; one container is simpler and equivalent.
+11. **Migration 0001 creates the full §6 schema** up front (all phases), while SQLAlchemy models
+    are added per phase as the code needs them.
+12. **Admin UI components** are a small local set (`admin/src/components/ui.tsx`) styled with
+    Tailwind instead of the shadcn/ui CLI, to keep phase 1 dependency-free; shadcn components can
+    be added later without changing pages.
+13. **API docs** are served at `/api/docs` so they work through the nginx `/api` route.
+
+## Phase 2
+
+14. **Embeddings are fixed at 768 dims** (`chunks.embedding vector(768)`). Gemini uses
+    `gemini-embedding-001` with `outputDimensionality=768` (the design's `text-embedding-004` is
+    the older model); OpenAI uses `text-embedding-3-small` with `dimensions=768`. Vectors are
+    re-normalised because reduced-dimension embeddings are not unit length.
+15. **Embedding and chunk settings are bot-level, not versioned.** Chunks belong to the bot, so
+    changing the embedding model or chunk size re-indexes every source at once and both the
+    draft (playground) and the published version search the same index.
+16. **`rag.min_score` filters the vector leg** (cosine similarity). Keyword hits already matched
+    every query term, so they pass; both lists are then fused with RRF (k = 60).
+17. **Offline "fake" provider** (`provider: fake`): hashed bag-of-words embeddings and a model
+    that only answers from retrieved context. Used by tests and for demos without an API key;
+    `ALLOW_FAKE_LLM=false` disables it in production.
+18. **Streaming:** Gemini streams token by token (SSE). OpenAI and Anthropic adapters return the
+    whole reply as one chunk in v1; true streaming for them can come in phase 6 if needed.
+19. **LLM keys:** a bot names an org secret (`llm.api_key_secret`, `embedding.api_key_secret`);
+    if none is set, optional platform keys from env (`GEMINI_API_KEY`, …) are used.
+20. **Rollback** publishes a new version whose config is copied from the chosen version and
+    resets the draft to it, so history is append-only.
+21. **Migration 0002:** playground conversations have `bot_version_id = NULL` (they run on the
+    draft); `knowledge_sources.config` holds Q&A pairs.
+22. **URL ingestion guard:** http(s) only, every resolved address must be public, redirects are
+    re-checked, 5 MB cap. Known gap: DNS rebinding between the check and the fetch; acceptable
+    for admin-entered URLs in v1.
+23. **LLM timeout** (30 s) is enforced per read with a deadline, and the single retry happens only
+    if nothing has been streamed to the user yet.
+24. **History:** the last 12 messages go to the model. Summarising older messages into
+    `state.summary` (the prompt builder already reads it) is deferred to the worker's
+    `summarise` job in a later phase.
+25. **Default chat model** `gemini-2.5-flash`; the model name is free text per bot, so newer
+    Gemini models can be used without a code change.
+26. **Uploaded files** are stored as `/data/uploads/{org}/{source}/source.{ext}`; the client's
+    filename is only used as the default title.
+27. **Entities are live, schemas are snapshotted.** The published snapshot copies entity schemas
+    and actions; records are always the live tables. Editing a schema or action marks the bot as
+    having unpublished changes; the playground always uses the current schema.
+28. **Validators are built per call** from the entity dict (no cached Pydantic models): cheap,
+    and admin edits take effect immediately without cache invalidation.
+29. **Field key and type are fixed after creation.** Changing a type would invalidate stored
+    JSONB values; delete and re-add instead. Deleting a field keeps old values in old records.
+30. **References** store the referenced record id; input may be an id, an exact (case-insensitive)
+    match on `match_on` / the display field / any text field (e.g. a code), or a unique partial
+    match on the display field.
+31. **Dry-run pre-check before confirmation.** Rules, capacity and duplicate checks run (and roll
+    back) before the user is asked to confirm, so "slot full" is said before, not after, Confirm.
+    The same checks run again inside the executing transaction.
+32. **One savepoint per action run.** Every write of a run (sequence, insert, outbox job) is in one
+    savepoint; any failed step rolls all of it back. The capacity advisory lock key is
+    `bot:entity:{resolved count_where}`, held until the request's transaction commits.
+33. **Token counters** are scoped `"{action}:{rendered scope}"` (plus the date for daily/monthly
+    resets). Random codes use an unambiguous alphabet (no 0/O/1/I).
+34. **Confirmation is handled before the LLM runs.** A Confirm payload or a yes-intent reply
+    executes the stored `pending_action` directly; the result reaches the model as a server note
+    in the system prompt (not a synthetic tool call, which some providers reject without
+    signatures). If the reply misses the token, the success message is appended.
+35. **Lookups need two factors:** the token and the entity's verifier field (first phone, else
+    email). No auto `cancel_<entity>` tool: cancelling needs an explicit `update_record_status`
+    action, so the admin chooses the allowed statuses.
+36. **Action configs are edited as JSON** with server-side semantic checks (every field a step
+    names must exist). A visual step editor can come later.
+37. **Templates were pulled forward from phase 5** (endpoint + CLI) because the hospital template
+    is the phase 3 acceptance fixture. Only the hospital template exists so far.
+38. **File fields store a URL string** in v1; uploads for records come with the widget (phase 4).
+39. **Records `status`/`ref_code` mirror the entity's `status` field and first token field**, so
+    the generic columns stay indexed and filterable for any domain.
+
+## Phase 4
+
+40. **Chat session tokens are stateless JWTs** (`st_` + HS256, `type=chat`, conversation + bot,
+    24 h). No session table; the conversation row is the session. A token for one bot is refused by another.
+41. **Origin check uses `Origin`, falling back to `Referer`**; a public key with no matching
+    website gets 403. `PUBLIC_ORIGINS` (the platform's own full-page chat host) is always allowed.
+    Server keys skip the check and can only be created by org admins.
+42. **CORS preflight is answered for any origin** by a small middleware on `/api/v1`; the real
+    decision is made per request against the key, so one middleware serves every tenant's websites.
+43. **Widget look settings are live, not versioned** (`bots.widget`): colour or title changes
+    should not need a publish. Persona, prompt, knowledge and actions stay in the published snapshot.
+44. **Buttons and token cards are stored in `messages.meta`** so history resume renders the same
+    chat; buttons are only returned on the last message while its pending action is still live.
+45. **Published snapshots are cached in-process (LRU by version id)**; versions are immutable, so
+    no invalidation is needed.
+46. **The language toggle is a hint, not a lock** (`state.lang_pref`), applied to the reply and to
+    server-written texts (summaries, buttons); without it the language is detected per message.
+47. **Visitor identity is a random id in localStorage** (`sb.visitor.<slug>`), upserted as a
+    contact; a returning visitor within 24 h resumes the same conversation.
+48. **Token card lines are built on the server** (field labels, field order, token fields left
+    out), because jsonb does not keep key order and the widget should not know about entities.
+49. **File uploads from the widget are deferred** (decision 38 expected them in phase 4): no
+    template needs them yet, and they need malware/size handling that belongs with phase 6 hardening.
+
+
+## Phase 5
+
+50. **SMS is console-only for now** (`SMS_PROVIDER=console`, `app/channels/sms.py`): codes and
+    notifications go to the worker log. A real provider plugs in behind the same `send_sms` call.
+51. **Data sources support PostgreSQL and REST GET only**; MySQL/SQL Server need extra drivers and
+    no template needs them yet.
+52. **OCR goes through the LLM adapter** (`transcribe`, Gemini inline data) instead of Tesseract:
+    no new system dependency, and one model reads both English and Hindi. Bots without a Gemini model get
+    a clear "use a Gemini model for OCR" error on scanned files.
+53. **Human handoff is bot config (`handoff.enabled`), not an action row**: it has no entity or
+    steps, and the engine owns what happens (mode, notification, outcome).
+54. **Live updates use Postgres LISTEN/NOTIFY + SSE**, not Redis or WebSockets (minimal deps).
+    Payloads carry ids only; clients fetch details through the normal, permission-checked API.
+    Streams are short (50 s) so proxies and dead connections never pile up.
+55. **Outbound webhooks are deferred** (built in phase 6, decision 67): SMS covers the template need; generic webhooks need
+    signing, retries and a delivery log that fit better with phase 6 hardening.
+56. **Export format = template format** (`supportbot.bot/v1`), so an exported bot can be dropped
+    into `app/templates/` as a new pack. Secret names, bookings and personal fields are never exported.
+57. **"Unanswered" is a heuristic**: the bot has knowledge, a model was available, retrieval found
+    nothing, no tool was used, and the question had at least 3 words. Thumbs-down replies join the
+    same review list.
+58. **Outcome rules**: booked if the bot wrote a record; handoff is sticky; otherwise resolved.
+59. **An operator must take over before replying** (org admins may reply to any human-mode chat),
+    so two people never answer the same visitor without knowing.
+60. **Data source writes are org-admin only** (they hold credentials to outside systems); editors
+    can read and use them in actions. Queries are read-only by construction: static SELECT check
+    plus a READ ONLY transaction.
+
+## Phase 6
+
+61. **Metrics and TOTP are hand-rolled** (`app/metrics.py`, `app/services/totp.py`, ~100 lines each)
+    instead of adding prometheus_client and pyotp: both are small, well-specified formats (Prometheus
+    text, RFC 6238), keeping dependencies minimal.
+62. **Token budget is set by super admins only and counts chat tokens only**; embeddings are cheap and
+    happen at upload time. Usage is per UTC calendar month. Over budget the bot still answers with its
+    fallback message (no error shown to visitors) and the block is counted.
+63. **Retention keeps records and human-mode chats**: bookings are business data with their own life;
+    a chat a person is handling right now is never deleted. Records lose the link to the deleted
+    conversation/contact; contacts with nothing left are deleted. Runs nightly at
+    `RETENTION_HOUR_UTC` under an advisory lock so two workers never run it twice.
+64. **Backups are made as the postgres superuser**: forced RLS hides every row from the table owner,
+    so the app role cannot dump. Backups stay local (user's choice); `verify.sh` restores into a
+    scratch database to prove a dump is usable.
+65. **SQL checks = regex pre-check + sqlglot parse + READ ONLY transaction** (one new dependency,
+    pure Python): the parse catches what regexes miss (data-modifying CTEs, `SELECT INTO`, banned
+    functions inside expressions).
+66. **2FA is optional per user** (user's choice); org admins and super admins can reset it. Codes are
+    single-use (last step stored), ±1 step clock drift allowed.
+67. **Webhook signature covers the timestamp** (`HMAC(secret, "<ts>.<body>")`) so a captured request
+    cannot be replayed later; receivers should reject old timestamps. Deliveries are rows (log + resend)
+    and jobs (retry with backoff); the URL passes the same SSRF check as URL knowledge sources.
+68. **PII is masked wherever it is stored for display rather than business use**: logs, the
+    playground trace, stored tool arguments, analytics question lists. Records keep real values
+    (they are the business data) and are protected by roles and RLS.
+69. **Load test uses the offline model**: it measures the platform (queueing, DB, streaming) without
+    spending Gemini quota; Gemini latency is outside our control and shows in the metrics in production.
+70. **Guided, JSON-free admin for entities and actions** (2026-12-09): the screens are renamed
+    *Lists & forms* and *Bot actions* (API and table names unchanged). New lists/forms start from a
+    wizard (list vs form, starter fields, links); fields use plain kinds, suggested bot questions and
+    preset rules. Booking actions are edited as tickable blocks that generate the same `ActionConfig`;
+    `admin/src/lib/actionModel.ts` parses a config back into blocks and falls back to the JSON editor
+    whenever a config uses anything the blocks can't show, so no setting is lost. All template
+    booking actions round-trip unchanged. External queries stay JSON (they are SQL/REST by nature).
+71. **`check_rule` weekday_allowed takes fixed `days`** as well as `source`: "open Mon to Sat" is the
+    commonest rule and shouldn't need a list with a working-days field.
+72. **Voice calls use Gemini Live through our server** (2026-12-09; voice was a v1 non-goal and §11 suggested
+    Deepgram → engine → ElevenLabs). Gemini's native-audio Live API gives sub-second replies, barge-in and Hindi/
+    English in one model, with no extra vendors. The browser never talks to Gemini directly: our WebSocket relays
+    audio so the server keeps the system prompt, the key, the tools and the confirmation protocol. Writes still go
+    only through `_confirmation_step`, triggered by the server's own check of the transcript ("yes"/"haan", short
+    utterance, no "no") or a tap, never by the model. WebSockets are used for voice only (decision 54 stands for
+    chat). Per-bot settings: enabled (off by default), model (default `gemini-4-live`), voice, max minutes (default 5).
+73. **Microphone allowed on our own pages only** (2026-12-09): phase 6's `Permissions-Policy: microphone=()` silently
+    blocked voice calls. It is now `microphone=(self)`; camera and geolocation stay disabled. The AudioWorklet is a
+    served file (`/voice-worklet.js`, CORS-open for widgets on customer sites) instead of a `blob:` URL, so the CSP keeps
+    `script-src 'self'`. An inline copy remains as a fallback for host pages without a strict CSP.
+74. **Phone calls through Twilio Media Streams** (2026-12-09). A `phone` channel (one Twilio number per bot, unique
+    across orgs) reuses `VoiceSession`, so phone calls get the same tools, server-checked "yes", transcripts and token
+    budget as the widget. The webhook is checked with Twilio's HMAC-SHA1 signature; the stream WebSocket is authorised
+    by a 2-minute JWT passed as a TwiML `<Parameter>` (not in the URL). On a phone there is no Confirm button, so
+    keypad **1** confirms and **2** cancels (DTMF). The caller's number is put in the voice rules so the bot can offer it
+    as the mobile number (asked aloud, never used silently). After a booking the reference number is sent by SMS from
+    the same number (per-channel switch, on by default). Audio is converted in pure Python (audioop is removed in 3.13).
+    Each call is its own conversation (`channel = "phone"`, contact = caller number, `state.call_sid`).
+75. **Status lookups know what a reference looks like** (2026-12-09). A lookup/cancel tool now tells the model the
+    reference format, taken from the entity's `generate_token` step (e.g. "looks like ADM-2026-00001"), and that both the
+    reference and the verifier are needed. The server returns `need_reference` (instead of searching) when the reference
+    is empty, equals the mobile number, or does not fit that format, so the model asks the user for it. Found when the
+    bot put a parent's phone number in `ref_code` and answered "not found".
+
+76. **Self-service sign-up and a platform user directory** (2026-12-18; design §5 had orgs created by a super admin
+    only). `POST /api/admin/auth/signup` creates user + organization (creator = org_admin) + first bot (blank or a
+    template pack, with sample data) in one transaction; the bot is written after switching the transaction to the new
+    org's RLS context. Org slug comes from the name, with a random suffix when taken. Abuse limits: per-IP hourly limit
+    (in-process, like login) and `SIGNUP_ENABLED`; no email verification yet (no mail provider in v1). New orgs get no
+    LLM key or token budget of their own beyond the platform defaults. Super admins get `/api/admin/users` (list,
+    search by name/email/org, detail with the last 25 audit rows, block/unblock); "last login" and "signed up
+    themselves" are read from the audit log, so no schema change was needed. Super admins cannot be blocked there.
+
+77. **Platform console and self-service orgs (2026-12-18).** Super admins get `/api/admin/platform/*`: stats, all
+    orgs (suspend/resume/delete), all bots (pause/live) and a platform-wide activity log built on `audit_logs`
+    (names for actor, org and target are resolved at read time; no new log table). Org suspension is a column
+    (`organizations.status`, migration 0007) rather than a settings key, so org admins cannot undo it through
+    `PATCH /orgs`; it is enforced in `resolve_org_context` (members get 403 `org_suspended`, super admins still
+    get in) and at every public entry point (widget/voice key check, Twilio, WhatsApp). Deleting an org needs its
+    slug typed back; the delete is logged and `audit_logs` has no FK, so the history survives. While sign-up is
+    open, any signed-in user may `POST /orgs` and becomes its org_admin (it is no more than signing up again);
+    with `SIGNUP_ENABLED=false` only super admins can. Failed logins record a reason (unknown email, wrong
+    password, account blocked); a blocked user with the right password gets 403 `account_blocked`. Sign-up also
+    writes `org.create`. Org admins' audit log shows the super admin as "Platform admin", not their email.
+
+78. **Plivo as a second phone provider** (2026-12-22). The `phone` channel gets `config.provider` (`twilio` default, or
+    `plivo`); one number per bot either way, still unique across orgs. Plivo uses its own Audio Streaming (bidirectional
+    `<Stream>` WebSocket, 8 kHz mu-law) rather than SIP trunking to LiveKit, so calls run through the same `VoiceSession`
+    relay as Twilio (`relay_call` with a small per-provider `Wire` for framing) and no second voice runtime is needed.
+    The Answer URL is checked with the V3 signature (HMAC-SHA256 of URL + sorted POST params + "." + nonce). Plivo's
+    `extraHeaders` only take letters and digits, so the 2-minute call token goes in the stream URL query; a stream without
+    a valid token is refused before accept. A webhook answers only numbers of its own provider.
+
+79. **GeoTechnoSoft careers template** (2026-12-22). A company-specific pack (`geotechnosoft_careers.json`) built from
+    geotechnosoft.com. The role is a reference to `job_opening` (required); a "General application" opening catches
+    roles that are not listed, with the wanted role in `preferred_role`. Career history is one long-text field (one line
+    per previous job) rather than a child entity, because an action inserts one record. CTC fields are PII and optional;
+    `hr_notes` is hidden from the bot. Phones accept Indian 10-digit or international numbers (overseas offices).
+
+80. **Knowledge is checked live, not frozen in the version** (2026-12-22). `snapshot.has_knowledge` was set at publish
+    time, so a bot published while its sources were still loading (e.g. right after creating it from a template) never
+    searched them. Knowledge chunks were already live data, so chat turns and voice sessions now ask
+    `bots.has_ready_knowledge` each time and add `search_knowledge` when a source is ready. Removing every source
+    turns search off again without a publish.
+
