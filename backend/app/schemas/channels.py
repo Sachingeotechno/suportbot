@@ -111,19 +111,26 @@ class WhatsAppOut(BaseModel):
 
 
 class PhoneIn(BaseModel):
-    """A phone number on Twilio (decision 74) or Plivo (decision 78). The auth token is a secret; only its NAME is stored here."""
-    provider: Literal["twilio", "plivo"] = "twilio"
+    """A phone number on Twilio (decision 74), Plivo (78) or Smartping (81). Tokens are secrets; only their NAMES are stored here."""
+    provider: Literal["twilio", "plivo", "smartping"] = "twilio"
     account_sid: str | None = Field(None, pattern=r"^AC[0-9a-fA-F]{32}$", description="Twilio Account SID")
     auth_id: str | None = Field(None, pattern=r"^[A-Za-z0-9]{10,40}$", description="Plivo Auth ID")
-    auth_token_secret: str = Field(min_length=1, max_length=100, description="Name of an api_token secret holding the provider's auth token")
+    auth_token_secret: str | None = Field(None, min_length=1, max_length=100,
+                                          description="Name of an api_token secret: Twilio/Plivo auth token, or the Smartping x-api-token (outbound calls)")
     phone_number: str = Field(pattern=r"^\+[1-9]\d{7,14}$", description="The number in +E.164 form, e.g. +14155550123")
     sms_after_booking: bool = True
     public_url: str | None = Field(None, max_length=200, pattern=r"^https://[^/\s]+/?$",
-                                   description="This server's public https address (e.g. an ngrok tunnel); only used to show the webhook")
+                                   description="This server's public https address (e.g. an ngrok tunnel)")
+    # Smartping
+    api_base_url: str | None = Field(None, max_length=200, pattern=r"^https://[^\s]+$", description="Smartping API host for outbound calls")
+    transfer_type: Literal["none", "queue", "external_number"] = "none"
+    transfer_queue_id: str | None = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")
+    transfer_number: str | None = Field(None, pattern=r"^\+?\d{6,15}$")
+    rotate_stream_key: bool = False
     enabled: bool = True
 
 
-WEBHOOKS = {"twilio": "/api/v1/webhooks/twilio/voice", "plivo": "/api/v1/webhooks/plivo/voice"}
+WEBHOOKS = {"twilio": "/api/v1/webhooks/twilio/voice", "plivo": "/api/v1/webhooks/plivo/voice", "smartping": "/api/v1/smartping/stream/"}
 
 
 class PhoneOut(BaseModel):
@@ -135,5 +142,16 @@ class PhoneOut(BaseModel):
     phone_number: str | None = None
     sms_after_booking: bool = True
     public_url: str | None = None
+    api_base_url: str | None = None
+    transfer_type: str = "none"
+    transfer_queue_id: str | None = None
+    transfer_number: str | None = None
+    stream_key: str | None = None
     enabled: bool = False
     webhook_path: str = WEBHOOKS["twilio"]
+
+
+class OutboundCallIn(BaseModel):
+    phone_number: str = Field(pattern=r"^\+?\d{10,15}$", description="Customer's number; 10 digits are taken as Indian")
+    name: str | None = Field(None, max_length=100)
+    purpose: str | None = Field(None, max_length=300, description="Why the bot is calling; it says this after the greeting")

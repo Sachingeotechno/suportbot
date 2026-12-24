@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, currentOrg, tokens } from "./client";
-import type { ActivityRow, PlatformBot, PlatformOrg, PlatformStats, PlatformUser, PlatformUserDetail, OrgUsage, WebhookDelivery, AnalyticsDay, AnalyticsSummary, ConversationDetail, ConversationRow, DataSource, UnansweredItem, WhatsAppChannel, PhoneChannel, PhoneProvider, Action, ApiKey, Bot, BotConfig, BotVersion, Chunk, Entity, EntityField, KnowledgeSource, Me, Member, Org, Page, RecordRow, Role, SearchHit, Secret, Template, WidgetSettings } from "./types";
+import type { ActivityRow, PlatformBot, PlatformOrg, PlatformStats, PlatformUser, PlatformUserDetail, OrgUsage, WebhookDelivery, AnalyticsDay, AnalyticsSummary, ConversationDetail, ConversationRow, DataSource, UnansweredItem, WhatsAppChannel, PhoneChannel, PhoneProvider, TransferType, Action, ApiKey, Bot, BotConfig, BotVersion, Chunk, Entity, EntityField, KnowledgeSource, Me, Member, Org, Page, RecordRow, Role, SearchHit, Secret, Template, WidgetSettings } from "./types";
 
 export const useMe = (enabled = true) =>
   useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/auth/me"), enabled, retry: false });
@@ -361,7 +361,9 @@ export const usePhone = (botId: string | null) =>
 export function useSavePhone(botId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { provider: PhoneProvider; account_sid: string | null; auth_id: string | null; auth_token_secret: string; phone_number: string; sms_after_booking: boolean; public_url: string | null; enabled: boolean }) =>
+    mutationFn: (b: { provider: PhoneProvider; account_sid: string | null; auth_id: string | null; auth_token_secret: string | null; phone_number: string;
+                      sms_after_booking: boolean; public_url: string | null; api_base_url: string | null; transfer_type: TransferType;
+                      transfer_queue_id: string | null; transfer_number: string | null; rotate_stream_key?: boolean; enabled: boolean }) =>
       api<PhoneChannel>(`/bots/${botId}/channels/phone`, { method: "PUT", body: b, org: true }),
     onSuccess: (d) => qc.setQueryData(["phone", botId], d),
   });
@@ -371,6 +373,13 @@ export function useRemovePhone(botId: string | null) {
   return useMutation({
     mutationFn: () => api(`/bots/${botId}/channels/phone`, { method: "DELETE", org: true }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["phone", botId] }),
+  });
+}
+
+export function useOutboundCall(botId: string | null) {
+  return useMutation({
+    mutationFn: (b: { phone_number: string; name: string | null; purpose: string | null }) =>
+      api<{ status: string; to: string }>(`/bots/${botId}/channels/phone/call`, { method: "POST", body: b, org: true }),
   });
 }
 

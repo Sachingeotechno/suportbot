@@ -27,6 +27,8 @@ from app.channels import plivo as plivo_api
 from app.channels.twilio import (
     Inbound,
     Outbound,
+    PcmInbound,
+    PcmOutbound,
     TwilioError,
     call_token,
     local_number,
@@ -133,12 +135,19 @@ def caller_rules(caller: str, sms: bool) -> str:
 - After a booking is saved, read the reference number slowly.""" + (" Then say it will also come by SMS to the number they are calling from." if sms else "")
 
 
+def sms_on(ch: Channel) -> bool:
+    """Booking SMS: Twilio and Plivo can send it; Smartping's voice API has no SMS."""
+    return (ch.config.get("provider") or "twilio") != "smartping" and bool(ch.config.get("sms_after_booking", True))
+
+
 @dataclass
 class Wire:
     """How one provider frames call audio on its WebSocket."""
-    audio: Callable[[bytes], dict]  # 8 kHz mu-law to the caller
+    audio: Callable[[bytes], dict | list[dict]]  # 8 kHz audio to the caller (one or more messages)
     clear: Callable[[], dict]  # stop what is playing (the caller spoke over the bot)
     parse: Callable[[dict], tuple | None]  # ("audio", b64) | ("dtmf", digit) | ("stop",) | None
+    codec: str = "mulaw"  # mulaw | pcm16, both 8 kHz
+    finish: Callable[[str], dict | None] | None = None  # last message for an end reason (hang up, transfer)
 
 
 async def load_call(token: str) -> tuple[Channel, UUID, str, BotVersion] | None:
@@ -191,9 +200,10 @@ async def media_stream(ws: WebSocket):
     await relay_call(ws, *call, wire, provider="twilio")
 
 
-async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, version: BotVersion, wire: Wire, *, provider: str) -> None:
+async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, version: BotVersion, wire: Wire, *, provider: str,
+                     extra: str = "") -> None:
     """Relays one phone call between the provider's audio stream and a VoiceSession (Gemini Live)."""
-    inbound, outbound = Inbound(), Outbound()
+    inbound, outbound = (PcmInbound(), PcmOutbound()) if wire.codec == "pcm16" else (Inbound(), Outbound())
     buttons: list[dict] = []
     sms_tasks: set[asyncio.Task] = set()
     closed = asyncio.Event()
@@ -201,7 +211,9 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
     async def send_bytes(pcm24: bytes) -> None:
         ulaw = outbound.convert(pcm24)
         if ulaw and ws.client_state == WebSocketState.CONNECTED:
-            await ws.send_text(json.dumps(wire.audio(ulaw)))
+            out = wire.audio(ulaw)
+            for m in out if isinstance(out, list) else [out]:
+                await ws.send_text(json.dumps(m))
 
     async def send_json(e: dict) -> None:
         nonlocal buttons
@@ -210,7 +222,7 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
             await ws.send_text(json.dumps(wire.clear()))  # the caller spoke over the bot
         elif t == "buttons":
             buttons = e.get("buttons") or []
-        elif t == "record" and ch.config.get("sms_after_booking", True):
+        elif t == "record" and sms_on(ch):
             task = asyncio.create_task(booking_sms(ch, caller, (e.get("record") or {}).get("ref_code"), version.snapshot))
             sms_tasks.add(task)
             task.add_done_callback(sms_tasks.discard)
@@ -220,7 +232,7 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
     sess = VoiceSession(org_id=ch.org_id, conversation_id=conv_id, snapshot=version.snapshot, channel="phone",
                         send_json=send_json, send_bytes=send_bytes,
                         confirm_hint="The caller can say yes, or press 1 on the phone keypad to confirm (2 to cancel).",
-                        extra_rules=caller_rules(caller, bool(ch.config.get("sms_after_booking", True))))
+                        extra_rules=caller_rules(caller, sms_on(ch)) + extra)
     try:
         await sess.open()
     except VoiceError as e:
@@ -266,6 +278,13 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
             t.cancel()
         await sess.end(sess.ended_reason or "disconnected")
         await asyncio.sleep(1.5)  # let the last words play before the line drops
+        last = wire.finish(sess.ended_reason or "") if wire.finish else None
+        if last and ws.client_state == WebSocketState.CONNECTED:
+            try:
+                await ws.send_text(json.dumps(last))
+                await asyncio.sleep(1.0)  # give the provider a moment to act (transfer) before the socket closes
+            except Exception:
+                pass
         if ws.client_state == WebSocketState.CONNECTED:
             try:
                 await ws.close()  # nothing follows the stream in the call script, so the call ends

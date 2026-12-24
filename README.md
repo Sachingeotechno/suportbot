@@ -322,6 +322,25 @@ with Answer URL `https://<public address>/api/v1/webhooks/plivo/voice` (POST), a
 - Booking SMS uses Plivo's Message API. Indian numbers need DLT registration for SMS and KYC for the phone number.
 - Tests: `tests/test_plivo.py` (simulated Plivo, FakeLive model).
 
+
+### Smartping (VoiceStreaming)
+
+Choose **Smartping** on the phone card and enter your Smartping DID (+E.164). Smartping has no webhook: it opens our
+WebSocket for every call. After Save the card shows the **WebSocket URL** to send to Smartping:
+`wss://<public address>/api/v1/smartping/stream/<stream key>?bot_phone_number={{did_number}}&origination_number=...`.
+The stream key (generated per channel, **Make a new key** rotates it) is the only credential, because Smartping signs
+nothing; a connection with a wrong key is refused before it is accepted.
+
+- Messages follow Twilio Media Streams: `connected`, `start` (stream id, media format, custom parameters), `media`,
+  `mark`, `stop`; we send `media` in 20 ms frames (160 bytes mu-law, or 320 bytes if `start` says linear PCM), `clear`
+  on barge-in, `hangupCall` when the bot ends the call, and `transfer` when the bot hands over to a person: to an InTalk
+  queue or an outside number, as chosen on the card.
+- **Outbound calls:** add the Smartping API host and the `x-api-token` (an `api_token` secret), then **Call a customer**
+  on the card (or `POST /api/admin/bots/{id}/channels/phone/call` with `phone_number`, optional `name` and `purpose`).
+  Smartping rings the customer and opens the same WebSocket; the bot greets them by name and says why it called.
+- No booking SMS (Smartping's voice API has none); keypad confirmation is not in their spec, so callers say "yes".
+- Code: `app/api/public/smartping.py`, `app/channels/smartping.py`; tests `tests/test_smartping.py`.
+
 ## Sign-up and the user directory
 
 - **Sign up** at `/signup` (linked from the landing page and the login page). Two steps: name, email and

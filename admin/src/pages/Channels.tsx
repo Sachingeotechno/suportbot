@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { usePhone, useRemovePhone, useSavePhone, useApiKeys, useCreateKey, useRemoveWhatsApp, useRevokeKey, useSaveWhatsApp, useSecrets, useUpdateKey, useUpdateWidget, useWhatsApp, useWidget } from "../api/hooks";
-import type { ApiKey, PhoneProvider, WidgetSettings } from "../api/types";
+import { useOutboundCall, usePhone, useRemovePhone, useSavePhone, useApiKeys, useCreateKey, useRemoveWhatsApp, useRevokeKey, useSaveWhatsApp, useSecrets, useUpdateKey, useUpdateWidget, useWhatsApp, useWidget } from "../api/hooks";
+import type { ApiKey, PhoneProvider, TransferType, WidgetSettings } from "../api/types";
 import BotPicker from "../components/BotPicker";
 import { Badge, Button, Card, ErrorBox, Field, fieldErr, Input, Notice, PageHeader, Select, Table } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -146,11 +146,13 @@ function WhatsAppCard({ botId }: { botId: string }) {
   );
 }
 
-const PROVIDERS: Record<PhoneProvider, { name: string; console: string; tokenHint: string; numberHint: string }> = {
-  twilio: { name: "Twilio", console: "Twilio Console", tokenHint: "The Twilio Auth Token, saved on the Secrets page as kind api_token",
+const PROVIDERS: Record<PhoneProvider, { name: string; tokenHint: string; numberHint: string }> = {
+  twilio: { name: "Twilio", tokenHint: "The Twilio Auth Token, saved on the Secrets page as kind api_token",
             numberHint: "With country code, e.g. +14155550123" },
-  plivo: { name: "Plivo", console: "Plivo Console", tokenHint: "The Plivo Auth Token, saved on the Secrets page as kind api_token",
+  plivo: { name: "Plivo", tokenHint: "The Plivo Auth Token, saved on the Secrets page as kind api_token",
            numberHint: "With country code, e.g. +918031234567" },
+  smartping: { name: "Smartping", tokenHint: "Optional: the Smartping x-api-token (kind api_token), needed only for outbound calls",
+               numberHint: "Your Smartping DID with country code, e.g. +912269084581" },
 };
 
 function PhoneCard({ botId }: { botId: string }) {
@@ -159,19 +161,22 @@ function PhoneCard({ botId }: { botId: string }) {
   const save = useSavePhone(botId);
   const remove = useRemovePhone(botId);
   const secrets = useSecrets(orgId).data ?? [];
-  type F = { provider: PhoneProvider; account_sid: string; auth_id: string; auth_token_secret: string; phone_number: string; sms_after_booking: boolean; public_url: string; enabled: boolean };
+  type F = { provider: PhoneProvider; account_sid: string; auth_id: string; auth_token_secret: string; phone_number: string; sms_after_booking: boolean;
+             public_url: string; api_base_url: string; transfer_type: TransferType; transfer_queue_id: string; transfer_number: string; enabled: boolean };
   const [form, setForm] = useState<F | null>(null);
   useEffect(() => {
     if (ph.data) setForm({ provider: ph.data.provider ?? "twilio", account_sid: ph.data.account_sid ?? "", auth_id: ph.data.auth_id ?? "",
                            auth_token_secret: ph.data.auth_token_secret ?? "", phone_number: ph.data.phone_number ?? "",
                            sms_after_booking: ph.data.sms_after_booking, public_url: ph.data.public_url ?? "",
+                           api_base_url: ph.data.api_base_url ?? "", transfer_type: ph.data.transfer_type ?? "none",
+                           transfer_queue_id: ph.data.transfer_queue_id ?? "", transfer_number: ph.data.transfer_number ?? "",
                            enabled: ph.data.configured ? ph.data.enabled : true });
   }, [ph.data]);
   if (!form || !ph.data) return <ErrorBox error={ph.error} />;
   const admin = can("org_admin");
   const set = (p: Partial<F>) => setForm({ ...form, ...p });
   const P = PROVIDERS[form.provider];
-  const twilio = form.provider === "twilio";
+  const twilio = form.provider === "twilio", plivo = form.provider === "plivo", sping = form.provider === "smartping";
   const tokenSecrets = secrets.filter((x) => x.kind === "api_token");
   const n = form.phone_number;
   const numErr = !n ? undefined : !n.startsWith("+") ? `Add the country code with +, e.g. +91${n.replace(/^0+/, "")} for an Indian number`
@@ -180,23 +185,33 @@ function PhoneCard({ botId }: { botId: string }) {
   const sidErr = !twilio || !sid ? undefined : sid.startsWith("PN") ? "This is the phone number's SID (PN…). Use the Account SID (AC…) from the Twilio Console home page."
     : !/^AC[0-9a-fA-F]{32}$/.test(sid) ? "The Account SID starts with AC and has 34 characters" : undefined;
   const aid = form.auth_id;
-  const aidErr = twilio || !aid ? undefined : !/^[A-Za-z0-9]{10,40}$/.test(aid) ? "Letters and digits only, as shown on the Plivo Console overview (often starts with MA)" : undefined;
-  const account = twilio ? sid : aid;
-  const accountErr = twilio ? sidErr : aidErr;
-  const noSecret = tokenSecrets.length ? undefined : `No api_token secret yet: open Settings → Secrets, add the ${P.name} Auth Token (kind api_token), then come back`;
+  const aidErr = !plivo || !aid ? undefined : !/^[A-Za-z0-9]{10,40}$/.test(aid) ? "Letters and digits only, as shown on the Plivo Console overview (often starts with MA)" : undefined;
+  const apiErr = !sping || !form.api_base_url ? undefined : !/^https:\/\/\S+$/.test(form.api_base_url) ? "Starts with https://, e.g. the host Smartping gave you" : undefined;
+  const qErr = sping && form.transfer_type === "queue" && !form.transfer_queue_id ? "The InTalk queue id Smartping gave you" : undefined;
+  const tnErr = sping && form.transfer_type === "external_number" && !/^\+?\d{6,15}$/.test(form.transfer_number) ? "A phone number, e.g. +919812345678" : undefined;
+  const accountOk = twilio ? !!sid && !sidErr : plivo ? !!aid && !aidErr : true;
+  const tokenOk = sping ? (!form.api_base_url || !!form.auth_token_secret) : !!form.auth_token_secret;
+  const noSecret = tokenSecrets.length || sping ? undefined : `No api_token secret yet: open Settings → Secrets, add the ${P.name} Auth Token (kind api_token), then come back`;
   const local = /^(localhost|127\.|\[::1\])/.test(window.location.hostname);
   const pub = (form.public_url.trim() || ph.data.public_url || (local ? "" : window.location.origin)).replace(/\/$/, "");
   const webhook = pub ? `${pub}/api/v1/webhooks/${form.provider}/voice` : "";
+  const streamUrl = pub && ph.data.stream_key ? `${pub.replace(/^https:/, "wss:")}/api/v1/smartping/stream/${ph.data.stream_key}` : "";
+  const streamTemplate = streamUrl ? `${streamUrl}?bot_phone_number={{did_number}}&origination_number={{origination_number}}&call_direction={{call_direction}}&call_uuid={{call_uuid}}` : "";
   const pu = form.public_url.trim();
   const urlErr = !pu ? undefined : !/^https:\/\/[^/\s]+\/?$/.test(pu) ? "Only the address, starting with https://, e.g. https://abc123.ngrok-free.app" : undefined;
   const savedOther = ph.data.configured && ph.data.provider !== form.provider;
-  const submit = () => save.mutate({ ...form, account_sid: twilio ? form.account_sid : null, auth_id: twilio ? null : form.auth_id,
-                                     public_url: form.public_url.trim() || null });
+  const submit = (rotate = false) => save.mutate({
+    ...form, account_sid: twilio ? form.account_sid : null, auth_id: plivo ? form.auth_id : null,
+    auth_token_secret: form.auth_token_secret || null, public_url: form.public_url.trim() || null,
+    api_base_url: sping ? form.api_base_url.trim() || null : null, transfer_queue_id: sping && form.transfer_queue_id ? form.transfer_queue_id : null,
+    transfer_number: sping && form.transfer_number ? form.transfer_number : null, transfer_type: sping ? form.transfer_type : "none", rotate_stream_key: rotate });
+  const errFields = ["phone_number", "account_sid", "auth_id", "auth_token_secret", "api_base_url", "transfer_queue_id", "transfer_number"];
   return (
     <Card title={`Phone calls (${P.name})`} actions={ph.data.configured ? <Badge>{ph.data.enabled ? `connected · ${PROVIDERS[ph.data.provider ?? "twilio"].name}` : "disabled"}</Badge> : <Badge>not set up</Badge>}>
       <p className="mb-3 text-sm text-slate-600">
         People call your {P.name} number and talk to the bot (Gemini Live voice). It answers from the published bot, books with the
-        same forms, and confirms when the caller says "yes" or presses 1. The caller's own number is offered as their mobile number.
+        same forms, and confirms when the caller says "yes"{sping ? "" : " or presses 1"}. The caller's own number is offered as their mobile number.
+        {sping && " With Smartping the bot can also hand the call to your team and call customers itself."}
       </p>
       <div className="mb-3 flex items-center gap-4 text-sm">
         <span className="text-slate-500">Phone provider</span>
@@ -211,21 +226,48 @@ function PhoneCard({ botId }: { botId: string }) {
         <Field label={`${P.name} phone number`} hint={P.numberHint} error={fieldErr(save.error, "phone_number") || numErr}>
           <Input value={form.phone_number} disabled={!admin} placeholder="+…" onChange={(e) => set({ phone_number: e.target.value.replace(/[\s()-]/g, "") })} />
         </Field>
-        {twilio ? (
+        {twilio && (
           <Field label="Account SID" hint="Twilio Console home page → Account Info (starts with AC)" error={fieldErr(save.error, "account_sid") || sidErr}>
             <Input value={form.account_sid} disabled={!admin} placeholder="AC…" onChange={(e) => set({ account_sid: e.target.value.trim() })} />
           </Field>
-        ) : (
+        )}
+        {plivo && (
           <Field label="Auth ID" hint="Plivo Console → Overview → Account (Auth ID)" error={fieldErr(save.error, "auth_id") || aidErr}>
             <Input value={form.auth_id} disabled={!admin} placeholder="MA…" onChange={(e) => set({ auth_id: e.target.value.trim() })} />
           </Field>
         )}
-        <Field label="Auth token secret" hint={P.tokenHint} error={fieldErr(save.error, "auth_token_secret") || noSecret}>
+        {sping && (
+          <Field label="API host (outbound calls)" hint="Optional. The https host Smartping gave you for the call-customer API" error={fieldErr(save.error, "api_base_url") || apiErr}>
+            <Input value={form.api_base_url} disabled={!admin} placeholder="https://…" onChange={(e) => set({ api_base_url: e.target.value.trim() })} />
+          </Field>
+        )}
+        <Field label={sping ? "API token secret" : "Auth token secret"} hint={P.tokenHint} error={fieldErr(save.error, "auth_token_secret") || noSecret}>
           <Select value={form.auth_token_secret} disabled={!admin} onChange={(e) => set({ auth_token_secret: e.target.value })}>
-            <option value="">Choose…</option>{tokenSecrets.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+            <option value="">{sping ? "None (inbound only)" : "Choose…"}</option>{tokenSecrets.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
           </Select>
         </Field>
       </div>
+      {sping && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <Field label="When the bot hands over to a person" hint="Sent to Smartping as a transfer">
+            <Select value={form.transfer_type} disabled={!admin} onChange={(e) => set({ transfer_type: e.target.value as TransferType })}>
+              <option value="none">End the call (no transfer)</option>
+              <option value="queue">Transfer to an InTalk queue</option>
+              <option value="external_number">Transfer to a phone number</option>
+            </Select>
+          </Field>
+          {form.transfer_type === "queue" && (
+            <Field label="Queue id" error={fieldErr(save.error, "transfer_queue_id") || qErr}>
+              <Input value={form.transfer_queue_id} disabled={!admin} placeholder="daf72882-…" onChange={(e) => set({ transfer_queue_id: e.target.value.trim() })} />
+            </Field>
+          )}
+          {form.transfer_type === "external_number" && (
+            <Field label="Transfer to number" error={fieldErr(save.error, "transfer_number") || tnErr}>
+              <Input value={form.transfer_number} disabled={!admin} placeholder="+91…" onChange={(e) => set({ transfer_number: e.target.value.replace(/[\s()-]/g, "") })} />
+            </Field>
+          )}
+        </div>
+      )}
       <div className="mt-3">
         <Field label="Public address of this server (https)" hint={local ? `${P.name} cannot reach localhost. Paste the https address of your tunnel (e.g. from ngrok) or domain, then Save.` : "Leave empty to use this page's address."} error={fieldErr(save.error, "public_url") || urlErr}>
           <Input value={form.public_url} disabled={!admin} placeholder="https://abc123.ngrok-free.app" onChange={(e) => set({ public_url: e.target.value.trim() })} />
@@ -233,28 +275,63 @@ function PhoneCard({ botId }: { botId: string }) {
       </div>
       {admin && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.sms_after_booking} onChange={(e) => set({ sms_after_booking: e.target.checked })} /> Text the reference number to the caller after a booking</label>
+          {!sping && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.sms_after_booking} onChange={(e) => set({ sms_after_booking: e.target.checked })} /> Text the reference number to the caller after a booking</label>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Enabled</label>
-          <Button onClick={submit} disabled={save.isPending || !form.phone_number || !account || !form.auth_token_secret || !!numErr || !!accountErr || !!urlErr}>Save</Button>
+          <Button onClick={() => submit()} disabled={save.isPending || !form.phone_number || !accountOk || !tokenOk || !!numErr || !!urlErr || !!apiErr || !!qErr || !!tnErr}>Save</Button>
           {ph.data.configured && <Button variant="danger" onClick={() => confirm("Disconnect the phone number from this bot?") && remove.mutate()}>Disconnect</Button>}
           {save.isSuccess && <span className="text-sm text-emerald-700">Saved</span>}
         </div>
       )}
-      <ErrorBox error={!fieldErr(save.error, "phone_number") && !fieldErr(save.error, "account_sid") && !fieldErr(save.error, "auth_id") && !fieldErr(save.error, "auth_token_secret") && save.error} />
+      <ErrorBox error={!errFields.some((f) => fieldErr(save.error, f)) && save.error} />
       {ph.data.configured && !savedOther && (
         <div className="mt-4 space-y-2 rounded-md bg-slate-50 p-3 text-sm">
-          {twilio
-            ? <p className="text-slate-600">In Twilio Console → Phone Numbers → your number → <b>Voice configuration</b>, set <b>A call comes in</b> to:</p>
-            : <p className="text-slate-600">In Plivo Console → Voice → <b>Applications</b>, create an XML application with this <b>Answer URL</b> (method POST). Then open Phone Numbers → your number, set <b>Application Type</b> to XML Application and pick it:</p>}
-          {webhook
+          {twilio && <p className="text-slate-600">In Twilio Console → Phone Numbers → your number → <b>Voice configuration</b>, set <b>A call comes in</b> to:</p>}
+          {plivo && <p className="text-slate-600">In Plivo Console → Voice → <b>Applications</b>, create an XML application with this <b>Answer URL</b> (method POST). Then open Phone Numbers → your number, set <b>Application Type</b> to XML Application and pick it:</p>}
+          {sping && <p className="text-slate-600">Send Smartping this <b>WebSocket URL</b> for your DID. They add the call details after the <code>?</code>. The long part after <code>/stream/</code> is this channel's key: share it only with Smartping.</p>}
+          {!sping && (webhook
             ? <div className="flex items-center gap-2"><span className="w-28 text-xs text-slate-500">{twilio ? "Webhook (POST)" : "Answer URL (POST)"}</span><code className="flex-1 break-all text-xs">{webhook}</code><Copy text={webhook} /></div>
-            : <p className="text-xs text-amber-700">Fill in <b>Public address of this server</b> above and Save: the full address appears here, ready to copy.</p>}
-          {!twilio && form.sms_after_booking && <p className="text-xs text-slate-500">SMS to Indian numbers through Plivo needs a DLT-registered sender and template; without it the booking still works, only the text is not delivered.</p>}
+            : <p className="text-xs text-amber-700">Fill in <b>Public address of this server</b> above and Save: the full address appears here, ready to copy.</p>)}
+          {sping && (streamTemplate
+            ? <div className="flex items-center gap-2"><span className="w-28 text-xs text-slate-500">WebSocket URL</span><code className="flex-1 break-all text-xs">{streamTemplate}</code><Copy text={streamTemplate} /></div>
+            : <p className="text-xs text-amber-700">Fill in <b>Public address of this server</b> above and Save: the WebSocket URL appears here, ready to copy.</p>)}
+          {sping && admin && <button className="text-xs text-slate-500 underline" onClick={() => confirm("Make a new key? The old WebSocket URL stops working until Smartping has the new one.") && submit(true)}>Make a new key</button>}
+          {plivo && form.sms_after_booking && <p className="text-xs text-slate-500">SMS to Indian numbers through Plivo needs a DLT-registered sender and template; without it the booking still works, only the text is not delivered.</p>}
           <p className="text-xs text-slate-500">The bot must be published. Voice settings (model, voice, longest call) come from Bot builder → Voice calls; the switch there is only for the website microphone.</p>
         </div>
       )}
+      {ph.data.configured && ph.data.provider === "smartping" && !savedOther && <OutboundCall botId={botId} ready={!!ph.data.api_base_url && !!ph.data.auth_token_secret} />}
       {!admin && <p className="mt-2 text-xs text-slate-500">Only an org admin can change the phone connection.</p>}
     </Card>
+  );
+}
+
+function OutboundCall({ botId, ready }: { botId: string; ready: boolean }) {
+  const call = useOutboundCall(botId);
+  const [f, setF] = useState({ phone_number: "", name: "", purpose: "" });
+  const numErr = f.phone_number && !/^\+?\d{10,15}$/.test(f.phone_number) ? "10-digit mobile, or with country code" : undefined;
+  return (
+    <div className="mt-4 rounded-md border border-slate-200 p-3">
+      <p className="mb-2 text-sm font-medium">Call a customer</p>
+      {!ready ? <p className="text-xs text-slate-500">Add the API host and API token secret above and Save to let the bot place calls.</p> : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Mobile number" error={fieldErr(call.error, "phone_number") || numErr}>
+              <Input value={f.phone_number} placeholder="98…" onChange={(e) => setF({ ...f, phone_number: e.target.value.replace(/[\s()-]/g, "") })} />
+            </Field>
+            <Field label="Name (optional)"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+            <Field label="Why the bot is calling (optional)" hint="e.g. to confirm tomorrow's appointment">
+              <Input value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} />
+            </Field>
+          </div>
+          <div className="mt-2 flex items-center gap-3">
+            <Button onClick={() => confirm(`Ask Smartping to call ${f.phone_number} now?`) && call.mutate({ phone_number: f.phone_number, name: f.name || null, purpose: f.purpose || null })}
+                    disabled={call.isPending || !f.phone_number || !!numErr}>Call now</Button>
+            {call.isSuccess && <span className="text-sm text-emerald-700">Call requested to {call.data.to}</span>}
+          </div>
+          <ErrorBox error={!fieldErr(call.error, "phone_number") && call.error} />
+        </>
+      )}
+    </div>
   );
 }
 

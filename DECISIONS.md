@@ -257,3 +257,12 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     `bots.has_ready_knowledge` each time and add `search_knowledge` when a source is ready. Removing every source
     turns search off again without a publish.
 
+81. **Smartping as a third phone provider** (2026-12-23). Smartping's VoiceStreaming connects straight to our WebSocket
+    (no answer webhook, no signature), so each Smartping channel gets a random `stream_key` that goes in the URL **path**
+    (`/api/v1/smartping/stream/{key}`; Smartping appends its own query string, and a key in the query could collide).
+    The key is shown to editors like WhatsApp's verify token and can be rotated. Calls reuse the shared relay; the
+    `Wire` grew `codec` (their guide says mu-law but its sample looks like PCM16, so `start.mediaFormat` decides),
+    multi-message audio (exact 20 ms frames) and `finish` (hangupCall, or transfer on hand-off). Outbound calls go through
+    their call-customer API; our own `customer_number`, name and purpose ride in `custom_parameters` so the bot knows who
+    it called and why. The audit log masks the number called.
+

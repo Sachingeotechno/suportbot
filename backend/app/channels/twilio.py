@@ -100,6 +100,36 @@ class Outbound:
         return bytes(ENCODE[(a[i] + a[i + 1] + a[i + 2]) // 3 + 32768] for i in range(0, n, 3))
 
 
+class PcmInbound:
+    """Caller audio: 8 kHz PCM16 -> 16 kHz PCM16 (for providers that stream linear audio)."""
+
+    def __init__(self):
+        self.last = 0
+
+    def convert(self, pcm8: bytes) -> bytes:
+        out = array.array("h")
+        last = self.last
+        for v in _pcm(pcm8):
+            out.append((last + v) // 2)
+            out.append(v)
+            last = v
+        self.last = last
+        return _bytes(out)
+
+
+class PcmOutbound:
+    """Bot audio: 24 kHz PCM16 -> 8 kHz PCM16."""
+
+    def __init__(self):
+        self.rest = array.array("h")
+
+    def convert(self, pcm24: bytes) -> bytes:
+        a = self.rest + _pcm(pcm24)
+        n = len(a) - len(a) % 3
+        self.rest = a[n:]
+        return _bytes(array.array("h", ((a[i] + a[i + 1] + a[i + 2]) // 3 for i in range(0, n, 3))))
+
+
 # ---------- webhook signature and call token ----------
 def signature_ok(auth_token: str, url: str, params: dict[str, str], header: str | None) -> bool:
     """X-Twilio-Signature: base64(HMAC-SHA1(auth token, url + every POST param name+value, sorted by name))."""

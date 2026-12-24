@@ -323,3 +323,11 @@ Not done / limits
 - [ ] Job details (experience, salary) for roles other than Odoo Developer were not on the listing; HR should fill them in Data.
 - [x] Knowledge that becomes ready after publishing is used without republishing (decision 80; test in `tests/test_template_careers.py`). Full suite 131 passed.
 
+## Phone calls via Smartping (2026-12-23)
+
+- [x] Smartping provider on the phone card (decision 81): stream key URL, mu-law or PCM16, 20 ms frames, barge-in clear,
+      hangupCall, transfer to an InTalk queue or a number on hand-off, outbound "Call a customer". Tests
+      `tests/test_smartping.py` (4); full suite 135 passed. Admin builds; deployed.
+- [ ] Not yet tried with a real Smartping account: confirm the audio format, the exact query parameters and that
+      `transfer` / `hangupCall` behave as documented; ask whether they can add a token or fixed IPs.
+

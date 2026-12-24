@@ -310,12 +310,18 @@ export interface WhatsAppChannel {
 export interface VoiceSettings { enabled: boolean; model: string; voice_name: string | null; max_minutes: number; api_key_secret: string | null }
 export const DEFAULT_VOICE: VoiceSettings = { enabled: false, model: "gemini-4-live", voice_name: null, max_minutes: 5, api_key_secret: null };
 
-export type PhoneProvider = "twilio" | "plivo";
+export type PhoneProvider = "twilio" | "plivo" | "smartping";
+export type TransferType = "none" | "queue" | "external_number";
 export interface PhoneChannel {
   configured: boolean;
   provider: PhoneProvider;
   account_sid: string | null;
   auth_id: string | null;
+  api_base_url: string | null;
+  transfer_type: TransferType;
+  transfer_queue_id: string | null;
+  transfer_number: string | null;
+  stream_key: string | null;
   auth_token_secret: string | null;
   phone_number: string | null;
   sms_after_booking: boolean;
