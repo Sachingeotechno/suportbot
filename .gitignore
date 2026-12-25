@@ -18,3 +18,4 @@ backups/
 
 # Written by deploy.sh on the server (holds the domain and certificate email)
 docker/caddy/
+nginx-supportbot.conf

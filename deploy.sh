@@ -7,6 +7,8 @@
 # Options:
 #   --domain NAME     Public domain pointing at this server. Adds Caddy for HTTPS on ports 80/443
 #                     (automatic Let's Encrypt certificate; WebSockets for phone calls work through it).
+#   --behind-proxy    Your server already runs a web server (nginx) on ports 80/443: skip Caddy, keep the app on
+#                     127.0.0.1 and write nginx-supportbot.conf for it (HTTPS via certbot). Remembered in .env.
 #   --email ADDRESS   Super admin login email on the first run (also used for the certificate).
 #   --port N          Port for the app on this server (default 8080; written to .env as WEB_PORT).
 #   --no-pull         Deploy the code as it is; skip `git pull`.
@@ -25,16 +27,17 @@ set -Eeuo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 
-DOMAIN="" EMAIL="" PORT_ARG="" PULL=1 BACKUP=1 INSTALL_DOCKER=0
+DOMAIN="" EMAIL="" PORT_ARG="" PROXY=0 PULL=1 BACKUP=1 INSTALL_DOCKER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="${2:-}"; shift 2 ;;
     --email) EMAIL="${2:-}"; shift 2 ;;
     --port) PORT_ARG="${2:-}"; shift 2 ;;
+    --behind-proxy) PROXY=1; shift ;;
     --no-pull) PULL=0; shift ;;
     --no-backup) BACKUP=0; shift ;;
     --install-docker) INSTALL_DOCKER=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)"; exit 1 ;;
   esac
 done
@@ -121,7 +124,12 @@ fi
 # ---- 4. HTTPS (Caddy) --------------------------------------------------------------------------------
 COMPOSE=("${DOCKER[@]}" compose -f docker-compose.yml)
 if [[ -n "$DOMAIN" ]]; then setenv DEPLOY_DOMAIN "$DOMAIN"; else DOMAIN="$(getenv DEPLOY_DOMAIN)"; fi
-if [[ -n "$DOMAIN" ]]; then
+if [[ $PROXY -eq 1 ]]; then setenv DEPLOY_PROXY 1; elif [[ "$(getenv DEPLOY_PROXY)" == "1" ]]; then PROXY=1; fi
+if [[ $PROXY -eq 1 ]]; then
+  say "Behind your existing web server: the app listens on 127.0.0.1 only"
+  setenv WEB_HOST 127.0.0.1
+  rm -rf docker/caddy
+elif [[ -n "$DOMAIN" ]]; then
   say "HTTPS for $DOMAIN (Caddy)"
   mkdir -p docker/caddy
   {
@@ -169,11 +177,11 @@ if in_use "$PORT"; then
   warn "Port $PORT is already used by another program; using $NEWPORT instead (saved as WEB_PORT in .env)."
   PORT="$NEWPORT"; setenv WEB_PORT "$PORT"
 fi
-if [[ -n "$DOMAIN" ]]; then
+if [[ -n "$DOMAIN" && $PROXY -eq 0 ]]; then
   for p in 80 443; do
     in_use "$p" && die "Port $p is used by another program (often nginx or apache), so HTTPS cannot start here.
    Either stop that program, or run without --domain and point your existing web server at http://127.0.0.1:$PORT
-   (with WebSocket upgrade enabled). To drop the domain: remove DEPLOY_DOMAIN and WEB_HOST from .env."
+   (with WebSocket upgrade enabled). For nginx, run:  ./deploy.sh --behind-proxy"
   done
 fi
 
@@ -238,7 +246,8 @@ echo "   Migration $MIG, $TABLES tables, pgvector $VECTOR, app role ${APPROLE:-?
 # ---- 9. Done -----------------------------------------------------------------------------------------
 IP="$( (hostname -I 2>/dev/null || true) | awk '{print $1}')"
 URL="http://${IP:-your-server-ip}:$PORT"
-[[ -n "$DOMAIN" ]] && URL="https://$DOMAIN"
+[[ -n "$DOMAIN" && $PROXY -eq 0 ]] && URL="https://$DOMAIN"
+[[ $PROXY -eq 1 ]] && URL="http://127.0.0.1:$PORT"
 say "SupportBot is running: $URL"
 echo "   Admin:    $URL/login"
 echo "   API docs: $URL/api/docs"
@@ -249,7 +258,38 @@ if [[ -z "$(getenv DEPLOY_DONE)" ]]; then   # until the first successful deploy 
   echo "   (Shown once; it is also in .env as SUPERADMIN_PASSWORD. Change it under My account after signing in.)"
   echo "   Back up .env somewhere safe: APP_MASTER_KEY is needed to read stored secrets."
 fi
-if [[ -n "$DOMAIN" ]]; then
+if [[ $PROXY -eq 1 ]]; then
+  NAME="${DOMAIN:-_}"
+  cat > nginx-supportbot.conf <<EOF
+# Written by deploy.sh: nginx site for SupportBot. Install it with the commands deploy.sh printed.
+server {
+    listen 80;
+    server_name $NAME;
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;          # WebSockets: chat widget and phone call audio
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 3600s;                         # long phone calls
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+}
+EOF
+  echo
+  echo "   Your web server must send $NAME to http://127.0.0.1:$PORT. For nginx (once):"
+  echo "     sudo cp $ROOT/nginx-supportbot.conf /etc/nginx/sites-available/supportbot"
+  echo "     sudo ln -sf /etc/nginx/sites-available/supportbot /etc/nginx/sites-enabled/supportbot"
+  echo "     sudo nginx -t && sudo systemctl reload nginx"
+  echo "     sudo certbot --nginx -d $NAME        # free HTTPS certificate (apt install certbot python3-certbot-nginx)"
+  echo "   Rerun the cp + reload lines if the port above ever changes."
+  [[ -n "$DOMAIN" ]] && echo "   Phone webhooks then use https://$DOMAIN, e.g. Twilio voice: https://$DOMAIN/api/v1/webhooks/twilio/voice"
+elif [[ -n "$DOMAIN" ]]; then
   echo
   echo "   Phone webhooks use $URL, e.g. Twilio voice: $URL/api/v1/webhooks/twilio/voice"
   echo "   DNS for $DOMAIN must point at this server and ports 80/443 must be open for the certificate."

@@ -284,6 +284,9 @@ git clone https://github.com/Sachingeotechno/suportbot.git supportbot && cd supp
 - **Ports**: if 8080 is already used by another program, it picks the next free port (8081…) and saves it as
   `WEB_PORT`. With `--domain` it needs ports 80/443 free and stops with a message if nginx/apache holds them.
   The super admin login is printed on every run until the first one succeeds.
+- **Server already runs nginx on 80/443**: `./deploy.sh --behind-proxy` skips Caddy, keeps the app on 127.0.0.1
+  and writes `nginx-supportbot.conf` (WebSockets, long timeouts for calls); the script prints the commands to
+  enable it and get a certificate with certbot. The mode is remembered in `.env` (`DEPLOY_PROXY=1`).
 - Other options: `--port N` (app port, default 8080), `--no-pull`, `--no-backup`, `--help`. Needs Docker Compose 2.24 or newer (installed by
   `--install-docker`).
 
