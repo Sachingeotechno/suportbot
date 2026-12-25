@@ -281,6 +281,9 @@ git clone https://github.com/Sachingeotechno/suportbot.git supportbot && cd supp
   super admin. The script then checks the migration, table count, pgvector, the app role and the super admin, and
   stops with a message if any is missing. If a database from an earlier install is still there while `.env` is new,
   it stops before starting anything (put the old `.env` back, or `docker compose down -v` for a clean start).
+- **Ports**: if 8080 is already used by another program, it picks the next free port (8081…) and saves it as
+  `WEB_PORT`. With `--domain` it needs ports 80/443 free and stops with a message if nginx/apache holds them.
+  The super admin login is printed on every run until the first one succeeds.
 - Other options: `--port N` (app port, default 8080), `--no-pull`, `--no-backup`, `--help`. Needs Docker Compose 2.24 or newer (installed by
   `--install-docker`).
 

@@ -51,7 +51,8 @@ services:
       context: .
       dockerfile: admin/Dockerfile
     ports:
-      - "${WEB_PORT:-8080}:80"
+      # WEB_HOST=127.0.0.1 keeps it off the internet when Caddy (deploy.sh --domain) serves HTTPS in front.
+      - "${WEB_HOST:-0.0.0.0}:${WEB_PORT:-8080}:80"
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped

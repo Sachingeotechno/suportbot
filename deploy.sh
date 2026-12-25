@@ -42,7 +42,7 @@ done
 say()  { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
-trap 'die "Deploy failed on line $LINENO. Logs: docker compose logs --tail=100 api"' ERR
+trap 'die "Deploy failed on line $LINENO (see the message above). Logs: docker compose logs --tail=100"' ERR
 
 rand() { local s; s="$(openssl rand -base64 96 | tr -dc 'A-Za-z0-9')"; printf '%s' "${s:0:${1:-32}}"; }
 fernet() { openssl rand -base64 32 | tr '+/' '-_'; }
@@ -145,13 +145,36 @@ services:
       - caddy_config:/config
     depends_on: [web]
     restart: unless-stopped
-  web:
-    ports: !override ["127.0.0.1:\${WEB_PORT:-8080}:80"]
 volumes:
   caddy_data:
   caddy_config:
 EOF
   COMPOSE+=(-f docker/caddy/compose.yml)
+  setenv WEB_HOST 127.0.0.1
+fi
+
+# ---- 4b. Ports: never collide with something else already running on this server ----------------------
+in_use() {  # in_use PORT: something listens on it (and it is not one of this install's containers)
+  local p="$1"
+  if command -v ss >/dev/null 2>&1; then ss -ltnH "sport = :$p" 2>/dev/null | grep -q . || return 1
+  else (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null || return 1; fi
+  "${COMPOSE[@]}" ps --format '{{.Ports}}' 2>/dev/null | grep -qE "(:|^)$p->" && return 1
+  return 0
+}
+PORT="$(getenv WEB_PORT)"; PORT="${PORT:-8080}"
+if in_use "$PORT"; then
+  [[ -n "$PORT_ARG" ]] && die "Port $PORT is already used by another program on this server. Pick another with --port."
+  for try in $(seq 8081 8199); do in_use "$try" || { NEWPORT="$try"; break; }; done
+  [[ -n "${NEWPORT:-}" ]] || die "No free port found between 8081 and 8199; pass one with --port."
+  warn "Port $PORT is already used by another program; using $NEWPORT instead (saved as WEB_PORT in .env)."
+  PORT="$NEWPORT"; setenv WEB_PORT "$PORT"
+fi
+if [[ -n "$DOMAIN" ]]; then
+  for p in 80 443; do
+    in_use "$p" && die "Port $p is used by another program (often nginx or apache), so HTTPS cannot start here.
+   Either stop that program, or run without --domain and point your existing web server at http://127.0.0.1:$PORT
+   (with WebSocket upgrade enabled). To drop the domain: remove DEPLOY_DOMAIN and WEB_HOST from .env."
+  done
 fi
 
 # ---- 5. Database: a new .env must start with a new database -------------------------------------------
@@ -193,7 +216,6 @@ done
 # nginx resolves the api address at start; restart it so it never points at an old container.
 "${COMPOSE[@]}" restart web >/dev/null
 
-PORT="$(getenv WEB_PORT)"; PORT="${PORT:-8080}"
 sleep 2
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)"
 [[ "$code" == "200" ]] || die "Health check on port $PORT returned '$code'."
@@ -220,10 +242,10 @@ URL="http://${IP:-your-server-ip}:$PORT"
 say "SupportBot is running: $URL"
 echo "   Admin:    $URL/login"
 echo "   API docs: $URL/api/docs"
-if [[ $FIRST_RUN -eq 1 ]]; then
+if [[ -z "$(getenv DEPLOY_DONE)" ]]; then   # until the first successful deploy (a failed first run printed nothing)
   echo
-  echo "   Super admin: $EMAIL"
-  echo "   Password:    $SUPER_PW"
+  echo "   Super admin: $(getenv SUPERADMIN_EMAIL)"
+  echo "   Password:    $(getenv SUPERADMIN_PASSWORD)"
   echo "   (Shown once; it is also in .env as SUPERADMIN_PASSWORD. Change it under My account after signing in.)"
   echo "   Back up .env somewhere safe: APP_MASTER_KEY is needed to read stored secrets."
 fi
@@ -235,3 +257,4 @@ else
   echo
   warn "No --domain given: plain HTTP only. Phone providers need HTTPS; run again with --domain your.domain."
 fi
+setenv DEPLOY_DONE "$(date +%Y-%m-%dT%H:%M:%S)"
