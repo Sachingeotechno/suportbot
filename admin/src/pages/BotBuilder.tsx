@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useBot, useBotVersions, useDeleteBot, usePublishBot, useRollbackBot, useSecrets, useUpdateBot } from "../api/hooks";
+import { useBot, useBotVersions, usePublishBot, useRollbackBot, useSecrets, useUpdateBot } from "../api/hooks";
+import DeleteBotDialog from "../components/DeleteBotDialog";
 import { DEFAULT_VOICE, type Bot, type BotConfig } from "../api/types";
 import { Button, Card, ErrorBox, Field, fieldErr, Input, Notice, PageHeader, Select } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -60,7 +61,7 @@ export default function BotBuilder() {
   const botQ = useBot(botId);
   const update = useUpdateBot(botId!);
   const publish = usePublishBot(botId!);
-  const del = useDeleteBot();
+  const [deleting, setDeleting] = useState(false);
   const secrets = useSecrets(can("editor") ? orgId : null);
   const [name, setName] = useState("");
   const [cfg, setCfg] = useState<BotConfig | null>(null);
@@ -269,22 +270,35 @@ export default function BotBuilder() {
               {keySecrets.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
             </Select>
           </Field>
+          <Field label="First sentence on a call (optional)" error={err("config.voice.greeting")}>
+            <Input value={voice.greeting ?? ""} maxLength={300} onChange={(e) => setIn("voice", { greeting: e.target.value || null })}
+              placeholder="Empty = a short greeting. Example: Welcome to our clinic. Do you want to book or ask a question?" />
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!voice.end_call} onChange={(e) => setIn("voice", { end_call: e.target.checked })} />
+            Let the bot end the call itself after it says goodbye
+          </label>
+          <Field label="Caller's mobile number on phone calls">
+            <Select value={voice.caller_number ?? "confirm"} onChange={(e) => setIn("voice", { caller_number: e.target.value as "confirm" | "use" })}>
+              <option value="confirm">Ask "Shall I use the number you are calling from?"</option>
+              <option value="use">Use the calling number without asking</option>
+            </Select>
+          </Field>
           <p className="text-xs text-slate-500">The bot uses the same knowledge, lists and actions as in chat. Bookings are saved only after the caller says "yes" or taps Confirm. Calls count towards the monthly token budget.</p>
         </Section>
       </fieldset>
 
       <Versions bot={bot} />
       {editable && (
-        <div className="text-right">
-          <Button variant="danger" onClick={async () => {
-            if (!confirm(`Delete ${bot.name}, its knowledge and conversations? This cannot be undone.`)) return;
-            await del.mutateAsync(bot.id);
-            nav("/bots");
-          }}>
-            Delete bot
-          </Button>
-        </div>
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-white px-5 py-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">Delete this bot</h2>
+            <p className="text-sm text-slate-500">Removes its knowledge, records, conversations and channels for good. To stop it for a while, pause it instead.</p>
+          </div>
+          <Button variant="danger" onClick={() => setDeleting(true)}>Delete bot</Button>
+        </section>
       )}
+      {deleting && <DeleteBotDialog bot={bot} onClose={() => setDeleting(false)} onDeleted={() => nav("/bots")} />}
     </div>
   );
 }

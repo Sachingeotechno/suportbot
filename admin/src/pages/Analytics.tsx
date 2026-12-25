@@ -26,13 +26,13 @@ function DayBars({ days, series }: { days: AnalyticsDay[]; series: "bookings" | 
   const W = 720, H = 180, pad = 24;
   const bw = (W - pad) / Math.max(1, days.length);
   const ticks = [0, Math.ceil(max / 2), max];
-  const color = series === "bookings" ? "#4f46e5" : "#0ea5e9";
+  const color = series === "bookings" ? "#f7b32b" : "#1d5a48";
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H + 22}`} className="w-full" role="img" aria-label={`${series} per day`}>
         {ticks.map((t) => {
           const y = H - (t / max) * (H - 10);
-          return <g key={t}><line x1={pad} x2={W} y1={y} y2={y} stroke="#e2e8f0" /><text x={pad - 6} y={y + 3} fontSize="10" textAnchor="end" fill="#94a3b8">{t}</text></g>;
+          return <g key={t}><line x1={pad} x2={W} y1={y} y2={y} stroke="#cfdad4" /><text x={pad - 6} y={y + 3} fontSize="10" textAnchor="end" fill="#8a9c93">{t}</text></g>;
         })}
         {days.map((d, i) => {
           const h = (d[series] / max) * (H - 10);
@@ -42,7 +42,7 @@ function DayBars({ days, series }: { days: AnalyticsDay[]; series: "bookings" | 
               <rect x={x} y={0} width={bw} height={H} fill="transparent" />
               <rect x={x + bw * 0.15} y={H - h} width={Math.max(1, bw * 0.7)} height={h} rx={2} fill={color} opacity={hover === null || hover === i ? 1 : 0.5} />
               {(days.length <= 14 || i % Math.ceil(days.length / 10) === 0) && (
-                <text x={x + bw / 2} y={H + 14} fontSize="10" textAnchor="middle" fill="#64748b">{d.day.slice(5)}</text>
+                <text x={x + bw / 2} y={H + 14} fontSize="10" textAnchor="middle" fill="#66766e">{d.day.slice(5)}</text>
               )}
             </g>
           );

@@ -34,6 +34,13 @@ class ChangePasswordIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=200)
 
 
+class ProfileIn(BaseModel):
+    """Edit your own name or email. Changing the email needs your current password."""
+    full_name: str | None = Field(None, min_length=1, max_length=100)
+    email: Email | None = None
+    current_password: str | None = None
+
+
 class UserOut(ORM):
     id: UUID
     email: str

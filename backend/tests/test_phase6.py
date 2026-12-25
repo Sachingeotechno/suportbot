@@ -240,7 +240,7 @@ async def test_metrics_health_and_structured_logs(api, client, uniq, monkeypatch
 
     await heartbeat({"done": 1})
     hb = (await client.get("/health")).json()
-    assert hb["status"] == "ok" and hb["worker"]["ok"] and hb["migration"] == "0007"
+    assert hb["status"] == "ok" and hb["worker"]["ok"] and hb["migration"] == "0008"
 
     rec = logging.LogRecord("supportbot.test", logging.INFO, __file__, 1, "booked for %s / %s", ("9876543210", "asha@example.org"), None)
     token = request_id.set("req-1")

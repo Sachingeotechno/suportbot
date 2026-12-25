@@ -13,7 +13,8 @@ import Account from "./pages/Account";
 import Analytics from "./pages/Analytics";
 import Conversations from "./pages/Conversations";
 import DataSources from "./pages/DataSources";
-import Templates from "./pages/Templates";
+import NewBot from "./pages/NewBot";
+import NewOrg from "./pages/NewOrg";
 import DataBrowser from "./pages/DataBrowser";
 import Entities from "./pages/Entities";
 import Knowledge from "./pages/Knowledge";
@@ -22,17 +23,24 @@ import Signup from "./pages/Signup";
 import Users from "./pages/Users";
 import { PlatformActivity, PlatformBots, PlatformOrgs, PlatformOverview } from "./pages/Platform";
 import Organizations from "./pages/Organizations";
+import Overview from "./pages/Overview";
 import Playground from "./pages/Playground";
 import Secrets from "./pages/Secrets";
+import { useBots } from "./api/hooks";
 import TokenRules from "./pages/TokenRules";
 import Layout from "./routes/Layout";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } });
 
-// After sign-in: super admins start on the platform overview, everyone else on their bots.
+// After sign-in: super admins on the platform overview, people without an organization on
+// New organization, everyone else on Home (decisions 87, 91).
 function Home() {
-  const { me } = useAuth();
-  return <Navigate to={me?.user.is_super_admin ? "/platform" : "/bots"} replace />;
+  const { me, orgId, can } = useAuth();
+  const bots = useBots(orgId);
+  if (me?.user.is_super_admin) return <Navigate to="/platform" replace />;
+  if (!orgId) return <Navigate to="/orgs/new" replace />;
+  if (can("editor") && bots.isLoading) return null;
+  return <Navigate to={can("editor") && !bots.data?.items.length ? "/bots/new" : "/overview"} replace />;
 }
 
 function App() {
@@ -42,8 +50,12 @@ function App() {
   if (!me) return pathname === "/signup" ? <Signup /> : <Login />;
   return (
     <Routes>
+      {/* Full-screen, one step per page, outside the dashboard layout. */}
+      <Route path="/bots/new" element={<NewBot />} />
+      <Route path="/orgs/new" element={<NewOrg />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
+        <Route path="/overview" element={<Overview />} />
         <Route path="/orgs" element={<Organizations />} />
         <Route path="/secrets" element={<Secrets />} />
         <Route path="/audit" element={<AuditLog />} />
@@ -59,7 +71,7 @@ function App() {
         <Route path="/conversations" element={<Conversations />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/datasources" element={<DataSources />} />
-        <Route path="/templates" element={<Templates />} />
+        <Route path="/templates" element={<Navigate to="/bots/new" replace />} />
         <Route path="/account" element={<Account />} />
         <Route path="/users" element={<Users />} />
         <Route path="/platform" element={<PlatformOverview />} />

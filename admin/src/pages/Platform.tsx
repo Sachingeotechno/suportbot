@@ -118,7 +118,10 @@ export function PlatformOrgs() {
   return (
     <SuperOnly>
       <div className="space-y-4">
-        <PageHeader title="All organizations" subtitle="Every organization, who owns it and how much it is used. Suspend stops its members and bots." />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <PageHeader title="All organizations" subtitle="Every organization, who owns it and how much it is used. Suspend stops its members and bots." />
+          <Button onClick={() => nav("/orgs/new")}>+ New organization</Button>
+        </div>
         <Card
           title={data ? `${data.total} ${data.total === 1 ? "organization" : "organizations"}` : "Organizations"}
           actions={

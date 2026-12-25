@@ -77,3 +77,43 @@ async def test_change_password(api, client, uniq):
     r = await client.post("/api/admin/auth/me/password", json={"current_password": "OldPassw0rd", "new_password": "NewPassw0rd"}, headers=h)
     assert r.status_code == 204
     await api.login(email, "NewPassw0rd")
+
+
+async def test_edit_own_details_and_super_admin_edit_and_reset(client, api, uniq):
+    """Decision 90: users edit their own name/email (email needs the password); super admins edit anyone and reset passwords."""
+    email, pw = f"{uniq('me')}@profile.test", "Str0ngPass!"
+    r = await client.post("/api/admin/auth/signup", json={"full_name": "Asha Rao", "email": email, "password": pw,
+                                                          "org_name": f"Profile {uniq('o')}", "bot_name": "Desk", "template": None})
+    assert r.status_code == 201, r.text
+    uid = r.json()["user"]["id"]
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    other = f"{uniq('taken')}@profile.test"
+    assert (await client.post("/api/admin/auth/signup", json={"full_name": "Other", "email": other, "password": pw,
+                                                              "org_name": f"Profile {uniq('o')}", "bot_name": "Desk", "template": None})).status_code == 201
+
+    # Name alone: no password needed.
+    r = await client.patch("/api/admin/auth/me", json={"full_name": "Asha R. Rao"}, headers=h)
+    assert r.status_code == 200 and r.json()["full_name"] == "Asha R. Rao"
+    # Email: needs the right current password, and must be free.
+    new = f"{uniq('new')}@profile.test"
+    assert (await client.patch("/api/admin/auth/me", json={"email": new}, headers=h)).status_code == 400
+    assert (await client.patch("/api/admin/auth/me", json={"email": new, "current_password": "nope"}, headers=h)).status_code == 400
+    r = await client.patch("/api/admin/auth/me", json={"email": other.upper(), "current_password": pw}, headers=h)
+    assert r.status_code == 409 and r.json()["error"]["fields"]["email"]
+    r = await client.patch("/api/admin/auth/me", json={"email": new.upper(), "current_password": pw}, headers=h)
+    assert r.status_code == 200 and r.json()["email"] == new
+    await api.login(new, pw)  # signs in with the new email
+
+    # Super admin: edit name/email, reset the password; the old password stops working.
+    sh = await api.super_headers()
+    assert (await client.patch(f"/api/admin/users/{uid}", json={"full_name": "Asha Rao"}, headers=h)).status_code == 403
+    r = await client.patch(f"/api/admin/users/{uid}", json={"full_name": "Asha Rao", "email": other}, headers=sh)
+    assert r.status_code == 409
+    r = await client.patch(f"/api/admin/users/{uid}", json={"full_name": "Asha Rao"}, headers=sh)
+    assert r.status_code == 200 and r.json()["full_name"] == "Asha Rao" and r.json()["is_active"]
+    r = await client.post(f"/api/admin/users/{uid}/reset-password", headers=sh)
+    assert r.status_code == 200
+    temp = r.json()["temp_password"]
+    assert (await client.post("/api/admin/auth/login", json={"email": new, "password": pw})).status_code == 401
+    await api.login(new, temp)
+    assert (await client.post(f"/api/admin/users/{uid}/reset-password", headers=h)).status_code == 403

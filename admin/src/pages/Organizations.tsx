@@ -1,52 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { useAddMember, useCreateOrg, useMembers, useOrg, useOrgUsage, useOrgs, useRemoveMember, useResetPassword, useResetTotp, useUpdateMember, useUpdateOrgSettings } from "../api/hooks";
+import { Link } from "react-router-dom";
+import { useAddMember, useMembers, useOrg, useOrgUsage, useOrgs, useRemoveMember, useResetPassword, useResetTotp, useUpdateMember, useUpdateOrgSettings } from "../api/hooks";
 import type { Role } from "../api/types";
+import { ACCESS, ROLE_INFO, ROLES, roleLabel } from "../routes/modules";
 import { Badge, Button, Card, ErrorBox, Field, fieldErr, Input, Notice, PageHeader, Select, Table } from "../components/ui";
 import { useAuth } from "../lib/auth";
-
-const ROLES: Role[] = ["org_admin", "editor", "operator", "viewer"];
-
-function CreateOrg() {
-  const create = useCreateOrg();
-  const { setOrgId } = useAuth();
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const org = await create.mutateAsync({ name, slug });
-    setName("");
-    setSlug("");
-    setOrgId(org.id);
-  }
-
-  return (
-    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-      <Field label="Name" error={fieldErr(create.error, "name")}>
-        <Input
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setSlug(e.target.value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
-          }}
-          placeholder="City Care Hospital"
-          required
-        />
-      </Field>
-      <Field label="Slug" error={fieldErr(create.error, "slug")}>
-        <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="city-care" required />
-      </Field>
-      <Button type="submit" disabled={create.isPending}>
-        Create organization
-      </Button>
-      {create.error && !fieldErr(create.error, "slug") && !fieldErr(create.error, "name") ? (
-        <div className="sm:col-span-3">
-          <ErrorBox error={create.error} />
-        </div>
-      ) : null}
-    </form>
-  );
-}
 
 function OrgList() {
   const orgs = useOrgs();
@@ -71,7 +29,7 @@ function OrgList() {
   );
 }
 
-function AddMember({ onTempPassword }: { onTempPassword: (email: string, pw: string) => void }) {
+export function AddMember({ onTempPassword }: { onTempPassword: (email: string, pw: string) => void }) {
   const { orgId } = useAuth();
   const add = useAddMember(orgId);
   const [email, setEmail] = useState("");
@@ -97,7 +55,7 @@ function AddMember({ onTempPassword }: { onTempPassword: (email: string, pw: str
       <Field label="Role">
         <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
           {ROLES.map((r) => (
-            <option key={r}>{r}</option>
+            <option key={r} value={r}>{roleLabel(r)}</option>
           ))}
         </Select>
       </Field>
@@ -146,11 +104,11 @@ function Members() {
                   onChange={(e) => update.mutate({ userId: m.user_id, role: e.target.value as Role })}
                 >
                   {ROLES.map((r) => (
-                    <option key={r}>{r}</option>
+                    <option key={r} value={r}>{roleLabel(r)}</option>
                   ))}
                 </select>
               ) : (
-                <Badge>{m.role}</Badge>
+                <Badge>{roleLabel(m.role)}</Badge>
               )}
             </td>
             <td className="space-x-2 px-3 py-2 text-right">
@@ -188,6 +146,36 @@ function Members() {
           </tr>
         ))}
       </Table>
+    </Card>
+  );
+}
+
+export function RoleAccess() {
+  const cols: Role[] = ["viewer", "operator", "editor", "org_admin"];
+  const rank = (r: Role) => cols.indexOf(r);
+  return (
+    <Card title="What each role can do">
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {cols.slice().reverse().map((r) => (
+          <div key={r} className="rounded-md border border-slate-200 p-3">
+            <div className="text-sm font-semibold text-slate-800">{ROLE_INFO[r].label}</div>
+            <p className="mt-1 text-xs text-slate-500">{ROLE_INFO[r].summary}</p>
+          </div>
+        ))}
+      </div>
+      <Table head={["", ...cols.map(roleLabel)]}>
+        {ACCESS.map(([what, min]) => (
+          <tr key={what}>
+            <td className="px-3 py-1.5 text-slate-700">{what}</td>
+            {cols.map((c) => (
+              <td key={c} className="px-3 py-1.5 text-center">
+                {rank(c) >= rank(min) ? <span className="text-green-600" aria-label="yes">✓</span> : <span className="text-slate-300" aria-label="no">—</span>}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </Table>
+      <p className="mt-2 text-xs text-slate-500">Each role can do everything the roles to its left can. {ROLE_INFO.super_admin.label}: {ROLE_INFO.super_admin.summary}</p>
     </Card>
   );
 }
@@ -251,22 +239,22 @@ export default function Organizations() {
   const isSuper = !!me?.user.is_super_admin;
   return (
     <div className="space-y-5">
-      <PageHeader title="Organizations & users" subtitle="Tenants, their members and roles." />
-      {isSuper ? (
+      <PageHeader title="Team & roles" subtitle="Who works in this organization and what each person is allowed to do." />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div>
+          <div className="text-[15px] font-semibold text-ink">{me?.memberships.length || isSuper ? "Need another organization?" : "Create your organization"}</div>
+          <p className="text-sm text-slate-500">Name it and add its people in one go: {isSuper ? "start with its organization admin." : "you become its admin."}</p>
+        </div>
+        <Link to="/orgs/new" className="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700">+ New organization</Link>
+      </div>
+      {isSuper && (
         <Card title="All organizations (super admin)">
-          <CreateOrg />
-          <div className="mt-4">
-            <OrgList />
-          </div>
-        </Card>
-      ) : (
-        <Card title={me?.memberships.length ? "Create another organization" : "Create your organization"}>
-          <p className="mb-3 text-sm text-slate-500">For another branch or client. You become its admin; switch between organizations at the top.</p>
-          <CreateOrg />
+          <OrgList />
         </Card>
       )}
-      {orgId && <Limits />}
       {orgId ? <Members /> : <p className="text-sm text-slate-500">Select an organization to manage its members.</p>}
+      <RoleAccess />
+      {orgId && <Limits />}
     </div>
   );
 }

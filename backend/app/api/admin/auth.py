@@ -3,7 +3,7 @@ from fastapi import APIRouter, Request
 from app.config import get_settings
 from app.deps import CurrentUser, client_ip
 from app.errors import AppError
-from app.schemas.auth import SignupIn, SignupOptions, SignupOut, ChangePasswordIn, LoginIn, MeOut, RefreshIn, TokenPair, TotpCodeIn, TotpDisableIn, TotpSetupOut, UserOut
+from app.schemas.auth import SignupIn, SignupOptions, SignupOut, ChangePasswordIn, LoginIn, MeOut, ProfileIn, RefreshIn, TokenPair, TotpCodeIn, TotpDisableIn, TotpSetupOut, UserOut
 from app.services import auth, signup as signup_svc, templates
 from app.services.ratelimit import login_limiter
 
@@ -23,8 +23,7 @@ async def login(body: LoginIn, request: Request):
 async def signup_options():
     """Public: is sign-up open, and which templates can the first bot start from."""
     enabled = get_settings().signup_enabled
-    return SignupOptions(enabled=enabled, templates=[{"key": t["key"], "name": t["name"], "description": t["description"]}
-                                                     for t in templates.list_templates()] if enabled else [])
+    return SignupOptions(enabled=enabled, templates=templates.list_templates() if enabled else [])
 
 
 @router.post("/signup", response_model=SignupOut, status_code=201)
@@ -55,6 +54,13 @@ async def logout(body: RefreshIn):
 @router.get("/me", response_model=MeOut)
 async def me(user: CurrentUser):
     return MeOut(user=UserOut.model_validate(user), memberships=await auth.memberships_of(user.id))
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(body: ProfileIn, user: CurrentUser, request: Request):
+    u = await auth.update_profile(user.id, full_name=body.full_name, email=body.email, current_password=body.current_password,
+                                  ip=client_ip(request))
+    return UserOut.model_validate(u)
 
 
 @router.post("/me/password", status_code=204)

@@ -1,11 +1,11 @@
 import { useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { downloadFile, useBots, useImportBot, useTemplates } from "../api/hooks";
-import { Badge, Button, Card, ErrorBox, Field, fieldErr, Input, Notice, PageHeader, Select } from "../components/ui";
+import { downloadFile, useBots, useImportBot } from "../api/hooks";
+import { Button, Card, ErrorBox, Field, fieldErr, Input, Notice, Select } from "../components/ui";
 import { useAuth } from "../lib/auth";
-import { FromTemplate } from "./Bots";
 
-function ImportBot() {
+// Import and export live on the My bots page, under "Move bots between organizations".
+export function ImportBot() {
   const imp = useImportBot();
   const nav = useNavigate();
   const [data, setData] = useState<any>(null);
@@ -52,7 +52,7 @@ function ImportBot() {
   );
 }
 
-function ExportBot() {
+export function ExportBot() {
   const { orgId, can } = useAuth();
   const bots = useBots(orgId).data?.items ?? [];
   const [botId, setBotId] = useState("");
@@ -76,29 +76,5 @@ function ExportBot() {
       <p className="mt-2 text-xs text-slate-500">The file has the draft persona, entities, actions and Q&amp;A/URL knowledge. Uploaded documents are not included.</p>
       <ErrorBox error={err} />
     </Card>
-  );
-}
-
-export default function Templates() {
-  const { orgId } = useAuth();
-  const templates = useTemplates(orgId);
-  if (!orgId) return <p className="text-sm text-slate-500">Select an organization first.</p>;
-  return (
-    <div className="space-y-4">
-      <PageHeader title="Templates" subtitle="Ready-made bots: entities, actions, token formats and sample data. Everything stays editable afterwards." />
-      <div className="grid gap-3 md:grid-cols-3">
-        {templates.data?.map((t) => (
-          <Card key={t.key} title={t.name}>
-            <p className="text-sm text-slate-600">{t.description}</p>
-            <div className="mt-2 flex flex-wrap gap-1">{t.entities.map((e) => <Badge key={e}>{e}</Badge>)}</div>
-            <p className="mt-2 font-mono text-[11px] text-slate-500">{t.actions.join(" · ")}</p>
-          </Card>
-        ))}
-      </div>
-      <ErrorBox error={templates.error} />
-      <FromTemplate />
-      <ImportBot />
-      <ExportBot />
-    </div>
   );
 }

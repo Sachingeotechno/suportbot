@@ -307,8 +307,14 @@ export interface WhatsAppChannel {
   webhook_path: string;
 }
 
-export interface VoiceSettings { enabled: boolean; model: string; voice_name: string | null; max_minutes: number; api_key_secret: string | null }
-export const DEFAULT_VOICE: VoiceSettings = { enabled: false, model: "gemini-4-live", voice_name: null, max_minutes: 5, api_key_secret: null };
+export interface VoiceSettings {
+  enabled: boolean; model: string; voice_name: string | null; max_minutes: number; api_key_secret: string | null;
+  greeting?: string | null; end_call?: boolean; caller_number?: "confirm" | "use";
+}
+export const DEFAULT_VOICE: VoiceSettings = {
+  enabled: false, model: "gemini-4-live", voice_name: null, max_minutes: 5, api_key_secret: null,
+  greeting: null, end_call: false, caller_number: "confirm",
+};
 
 export type PhoneProvider = "twilio" | "plivo" | "smartping";
 export type TransferType = "none" | "queue" | "external_number";

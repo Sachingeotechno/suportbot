@@ -1,4 +1,67 @@
 @import "tailwindcss";
 
+/* Landing look (decision 93): the same colours and type as the public site (landing/styles.css).
+   Deep green #0b3327 for main buttons and dark panels (hover #1d5a48), marigold #f7b32b as the accent,
+   pale green #e6f2ec for highlights, green-greys for text and lines (ink #0e211a, grey #52645c, line #cfdad4),
+   Helvetica Neue, 6px corners. The indigo, slate and green scales are remapped so every screen follows. */
+@theme {
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --color-indigo-50: #e6f2ec;
+  --color-indigo-100: #d6e9df;
+  --color-indigo-200: #b4cfc3;
+  --color-indigo-300: #a9c6b9;
+  --color-indigo-400: #5d8c7b;
+  --color-indigo-500: #1d5a48;
+  --color-indigo-600: #0b3327;
+  --color-indigo-700: #1d5a48;
+  --color-indigo-800: #114536;
+  --color-slate-50: #f5f8f6;
+  --color-slate-100: #eef4f1;
+  --color-slate-200: #cfdad4;
+  --color-slate-300: #b4c5bc;
+  --color-slate-400: #8a9c93;
+  --color-slate-500: #66766e;
+  --color-slate-600: #52645c;
+  --color-slate-700: #33463d;
+  --color-slate-800: #1c2f27;
+  --color-slate-900: #0e211a;
+  --color-green-50: #eef7f1;
+  --color-green-100: #d7f0df;
+  --color-green-200: #b4dcc2;
+  --color-green-600: #17784a;
+  --color-green-700: #17784a;
+  --color-green-800: #0f5c38;
+  --color-emerald-50: #eef7f1;
+  --color-emerald-100: #d7f0df;
+  --color-emerald-600: #17784a;
+  --color-emerald-700: #17784a;
+  --color-amber-50: #fff6e0;
+  --color-amber-100: #ffe3a3;
+  --color-gold: #f7b32b;
+  --color-ink: #0b3327;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-2xl: 10px;
+}
+
+body { background: #ffffff; color: #0e211a; -webkit-font-smoothing: antialiased; }
+
+/* Small uppercase mono labels: menu groups, card headers, figures. */
+.sb-label { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #52645c; }
+/* Dotted backdrop for the promo banner. */
+.sb-dots { background-image: radial-gradient(#cfdad4 1px, transparent 1px); background-size: 12px 12px; }
+
+/* Keyboard focus: marigold ring, as on the landing page. */
+:focus-visible { outline: 3px solid #f7b32b; outline-offset: 2px; }
+
 /* Login screen (pages/Login.tsx): same typeface as the public landing page (landing/styles.css). */
 .sb-login { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+
+/* One-step-per-page setup: each new step slides in. */
+@keyframes sb-step-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.sb-step { animation: sb-step-in 0.25s ease-out; }
+@media (prefers-reduced-motion: reduce) { .sb-step { animation: none; } }

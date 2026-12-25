@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 
 from app.db import session_scope
@@ -13,7 +13,8 @@ from app.deps import client_ip, require_super_admin
 from app.errors import AppError, not_found
 from app.models import AuditLog, Bot, Membership, Organization, RefreshToken, User
 from app.api.admin.platform import ActivityRow, activity_rows
-from app.schemas.common import Page
+from app.schemas.common import Email, Page
+from app.security import generate_temp_password, hash_password
 
 router = APIRouter(prefix="/users", tags=["users"])
 Super = Annotated[User, Depends(require_super_admin)]
@@ -45,7 +46,13 @@ class UserDetail(UserRow):
 
 
 class UserPatch(BaseModel):
-    is_active: bool
+    is_active: bool | None = None
+    full_name: str | None = Field(None, min_length=1, max_length=100)
+    email: Email | None = None
+
+
+class TempPassword(BaseModel):
+    temp_password: str
 
 
 async def _rows(s, users: list[User]) -> list[dict]:
@@ -98,8 +105,43 @@ async def get_user(user_id: UUID, user: Super):
 
 
 @router.patch("/{user_id}", response_model=UserRow)
-async def set_active(user_id: UUID, body: UserPatch, user: Super, request: Request):
-    """Block or unblock a user. Blocking signs them out everywhere."""
+async def update_user(user_id: UUID, body: UserPatch, user: Super, request: Request):
+    """Block or unblock a user (blocking signs them out everywhere), or correct their name or email (decision 90)."""
+    from app.services import audit
+    from app.services.auth import email_taken
+
+    ip = client_ip(request)
+    async with session_scope(user_id=user.id, bypass=True) as s:
+        u = await s.get(User, user_id)
+        if u is None:
+            raise not_found("user")
+        if body.is_active is not None and u.is_active != body.is_active:
+            if u.is_super_admin:
+                raise AppError(403, "forbidden", "a super admin cannot be blocked here")
+            u.is_active = body.is_active
+            if not body.is_active:
+                await s.execute(update(RefreshToken).where(RefreshToken.user_id == u.id, RefreshToken.revoked_at.is_(None))
+                                .values(revoked_at=datetime.now(UTC)))
+            await audit.log(s, action="user.unblock" if body.is_active else "user.block", org_id=None, user_id=user.id,
+                            target_type="user", target_id=u.id, diff={"is_active": body.is_active}, ip=ip)
+        diff: dict = {}
+        if body.full_name is not None and body.full_name.strip() != (u.full_name or ""):
+            diff["full_name"] = [u.full_name, body.full_name.strip()]
+            u.full_name = body.full_name.strip()
+        if body.email is not None and body.email.lower() != u.email:
+            if await email_taken(s, body.email, u.id):
+                raise AppError(409, "conflict", "another account already uses this email", {"email": "already in use"})
+            diff["email"] = [u.email, body.email.lower()]
+            u.email = body.email.lower()
+        if diff:
+            await audit.log(s, action="user.update", org_id=None, user_id=user.id, target_type="user", target_id=u.id, diff=diff, ip=ip)
+        await s.flush()
+        return (await _rows(s, [u]))[0]
+
+
+@router.post("/{user_id}/reset-password", response_model=TempPassword)
+async def reset_user_password(user_id: UUID, user: Super, request: Request):
+    """New temporary password for any user (shown once); signs them out everywhere. Not for super admins."""
     from app.services import audit
 
     async with session_scope(user_id=user.id, bypass=True) as s:
@@ -107,13 +149,11 @@ async def set_active(user_id: UUID, body: UserPatch, user: Super, request: Reque
         if u is None:
             raise not_found("user")
         if u.is_super_admin:
-            raise AppError(403, "forbidden", "a super admin cannot be blocked here")
-        if u.is_active != body.is_active:
-            u.is_active = body.is_active
-            if not body.is_active:
-                await s.execute(update(RefreshToken).where(RefreshToken.user_id == u.id, RefreshToken.revoked_at.is_(None))
-                                .values(revoked_at=datetime.now(UTC)))
-            await audit.log(s, action="user.unblock" if body.is_active else "user.block", org_id=None, user_id=user.id,
-                            target_type="user", target_id=u.id, diff={"is_active": body.is_active}, ip=client_ip(request))
-        await s.flush()
-        return (await _rows(s, [u]))[0]
+            raise AppError(403, "forbidden", "a super admin changes their own password under My account")
+        temp = generate_temp_password()
+        u.password_hash = hash_password(temp)
+        await s.execute(update(RefreshToken).where(RefreshToken.user_id == u.id, RefreshToken.revoked_at.is_(None))
+                        .values(revoked_at=datetime.now(UTC)))
+        await audit.log(s, action="user.password_reset", org_id=None, user_id=user.id, target_type="user", target_id=u.id,
+                        ip=client_ip(request))
+        return TempPassword(temp_password=temp)

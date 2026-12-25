@@ -116,6 +116,36 @@ async def change_password(user_id: UUID, current: str, new: str, ip: str | None)
         await audit.log(s, action="auth.password_changed", org_id=None, user_id=user_id, ip=ip)
 
 
+async def email_taken(s, email: str, exclude: UUID) -> bool:
+    return bool(await s.scalar(select(User.id).where(User.email == email.lower(), User.id != exclude)))
+
+
+async def update_profile(user_id: UUID, *, full_name: str | None, email: str | None, current_password: str | None,
+                         ip: str | None) -> User:
+    """A user edits their own name or email (decision 90). A new email needs the current password."""
+    async with session_scope(user_id=user_id, bypass=True) as s:
+        user = await s.get(User, user_id)
+        diff: dict = {}
+        if full_name is not None and full_name.strip() != (user.full_name or ""):
+            diff["full_name"] = [user.full_name, full_name.strip()]
+            user.full_name = full_name.strip()
+        if email is not None and email.lower() != user.email:
+            if not current_password or not verify_password(current_password, user.password_hash):
+                raise AppError(400, "invalid_password", "enter your current password to change your email",
+                               {"current_password": "wrong password" if current_password else "required to change the email"})
+            if await email_taken(s, email, user.id):
+                raise AppError(409, "conflict", "another account already uses this email", {"email": "already in use"})
+            diff["email"] = [user.email, email.lower()]
+            user.email = email.lower()
+        if diff:
+            await audit.log(s, action="auth.profile_changed", org_id=None, user_id=user_id, target_type="user", target_id=user_id,
+                            diff=diff, ip=ip)
+        await s.flush()
+        await s.refresh(user)
+        s.expunge(user)
+        return user
+
+
 async def ensure_super_admin(email: str, password: str) -> bool:
     """Create the platform super admin if none exists. Returns True if created."""
     async with session_scope(bypass=True) as s:

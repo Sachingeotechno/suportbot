@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, currentOrg, tokens } from "./client";
-import type { ActivityRow, PlatformBot, PlatformOrg, PlatformStats, PlatformUser, PlatformUserDetail, OrgUsage, WebhookDelivery, AnalyticsDay, AnalyticsSummary, ConversationDetail, ConversationRow, DataSource, UnansweredItem, WhatsAppChannel, PhoneChannel, PhoneProvider, TransferType, Action, ApiKey, Bot, BotConfig, BotVersion, Chunk, Entity, EntityField, KnowledgeSource, Me, Member, Org, Page, RecordRow, Role, SearchHit, Secret, Template, WidgetSettings } from "./types";
+import type { ActivityRow, PlatformBot, PlatformOrg, PlatformStats, PlatformUser, PlatformUserDetail, OrgUsage, WebhookDelivery, AnalyticsDay, AnalyticsSummary, ConversationDetail, ConversationRow, DataSource, UnansweredItem, WhatsAppChannel, PhoneChannel, PhoneProvider, TransferType, Action, ApiKey, Bot, BotConfig, BotVersion, Chunk, Entity, EntityField, KnowledgeSource, Me, Member, Org, Page, RecordRow, Role, SearchHit, Secret, Template, User, WidgetSettings } from "./types";
 
 export const useMe = (enabled = true) =>
   useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/auth/me"), enabled, retry: false });
@@ -404,6 +404,31 @@ export function useSetUserActive() {
     },
   });
 }
+
+/** Your own name or email (a new email needs the current password). */
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { full_name?: string; email?: string; current_password?: string }) => api<User>("/auth/me", { method: "PATCH", body: b }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+}
+
+/** Super admin: correct a user's name or email. */
+export function useUpdateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...b }: { id: string; full_name?: string; email?: string }) => api<PlatformUser>(`/users/${id}`, { method: "PATCH", body: b }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["platform-users"] });
+      qc.invalidateQueries({ queryKey: ["platform-user"] });
+    },
+  });
+}
+
+/** Super admin: new temporary password for a user (shown once). */
+export const useResetUserPassword = () =>
+  useMutation({ mutationFn: (id: string) => api<{ temp_password: string }>(`/users/${id}/reset-password`, { method: "POST" }) });
 
 // ---- platform console (super admins) ---------------------------------------
 const qs = (o: Record<string, string | number | boolean | null | undefined>) =>

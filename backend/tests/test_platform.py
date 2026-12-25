@@ -1,6 +1,12 @@
 """Super admin platform console: overview, organizations (suspend/delete), bots (pause), activity log;
 and self-service organization creation for signed-in users."""
 
+from uuid import UUID
+
+from sqlalchemy import func, select
+
+from app.db import session_scope
+
 URL = "/api/admin/auth/signup"
 
 
@@ -120,3 +126,20 @@ async def test_signed_in_user_can_create_another_org(client, uniq, monkeypatch):
     from app.config import get_settings
     monkeypatch.setattr(get_settings(), "signup_enabled", False)
     assert (await client.post("/api/admin/orgs", json={"name": "Third", "slug": uniq("third")}, headers=h)).status_code == 403
+
+
+async def test_delete_bot_with_reference_fields(api, client, uniq):
+    """A hospital bot has reference fields (doctor -> department); deleting it must cascade cleanly (decision 88)."""
+    from app.models import Bot, Entity, EntityField
+
+    org, h = await api.org_admin("delbot", uniq)
+    bot = await api.hospital(h)
+    async with session_scope(bypass=True) as s:
+        refs = await s.scalar(select(func.count()).select_from(EntityField).join(Entity, Entity.id == EntityField.entity_id)
+                              .where(Entity.bot_id == UUID(bot["id"]), EntityField.ref_entity_id.is_not(None)))
+    assert refs, "the hospital template should have reference fields"
+    r = await client.delete(f"/api/admin/bots/{bot['id']}", headers=h)
+    assert r.status_code == 204, r.text
+    async with session_scope(bypass=True) as s:
+        assert await s.get(Bot, UUID(bot["id"])) is None
+        assert not await s.scalar(select(func.count()).select_from(Entity).where(Entity.bot_id == UUID(bot["id"])))

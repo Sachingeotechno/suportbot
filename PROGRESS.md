@@ -331,3 +331,66 @@ Not done / limits
 - [ ] Not yet tried with a real Smartping account: confirm the audio format, the exact query parameters and that
       `transfer` / `hangupCall` behave as documented; ask whether they can add a token or fixed IPs.
 
+
+## Step-by-step setup and role-based menu (2026-12-24)
+
+- Sidebar regrouped: Get started → Build your bot → Test & go live → Daily work → Organization (→ Platform).
+  Items hidden when the role can't use them; plainer names.
+- New **Get started** page (`/setup`): organization → team → AI model key → bot (template or empty) → knowledge →
+  test → publish → channel, with done/locked state, inline forms for the first four and publish.
+- **Team & roles**: friendly role names and a "What each role can do" table.
+- Landing after sign-in depends on role. `npx tsc -b` clean; checked in the browser as an organization admin.
+  Not yet click-tested as operator or viewer.
+
+## One page per step setup (2026-12-24)
+
+- Sign-up is three pages (account, organization, bot) and continues straight into `/setup`: AI model key,
+  knowledge (web page or Q&A), team invite with role cards, publish, and website code + chat link.
+- Full screen with a step rail and progress bar, Back/Skip on each page, resumes at the first unfinished step.
+- Clicked through end to end in the browser with a new test sign-up (org "Wizard Test Clinic",
+  wizard-test@example.test). `npx tsc -b` clean.
+
+## My bots and New bot (2026-12-24)
+
+- Bots + Templates merged into **My bots** (cards with state and next step) and a three-page **New bot** flow
+  with plain-language template cards; same picker in sign-up and Get started. Import/export folded into My bots.
+- Clicked through in the browser (created "Wizard Test OPD Desk" in the Wizard Test Clinic org). Sign-up tests
+  6 passed; `npx tsc -b` clean.
+
+## Smartping WSS through nginx (2026-12-24)
+
+- Bug: `admin/nginx.conf` only upgraded WebSockets for `/api/v1/twilio/stream`, so Plivo and Smartping media
+  streams got a 404 from nginx and never reached the API. The voice location now also matches
+  `/api/v1/plivo/stream` and `/api/v1/smartping/stream/<key>`.
+- GeoTechnoSoft careers bot connected to Smartping with a placeholder DID (+910000000001) until Smartping
+  gives the real number. Simulated a Smartping call through ngrok: the bot streamed its greeting back
+  (mu-law frames); a wrong key is refused with 403.
+
+## GeoTechnoSoft three-way call script (2026-12-25)
+
+- New per-bot voice settings (decision 86): opening line, `end_call` tool, use the caller's number without asking.
+  Bot builder → Voice calls shows them. Tests: `tests/test_voice.py::test_voice_end_call_greeting_and_caller_number`.
+- GeoTechnoSoft careers bot, published as version 3 (by a one-time script, audited "via setup script"):
+  - Greeting: existing customer, new project, or job seeker.
+  - Existing customer → new list **Customer query** (QRY-YYYY-NNNNN): name, email, query; phone = calling number.
+  - New project → Business enquiry: Odoo ERP / Microsoft / AI / Data Science, name, email; company now optional.
+  - Job seeker → careers page or resume to HR@geotechnosoft.com; nothing saved.
+  - Job application, status, withdraw and enquiry-status actions turned off; job list hidden from the bot;
+    human handoff off. Each path ends with a goodbye and the bot hangs up.
+- Moved the careers bot's phone channel to Twilio +19153546418 (the user did this in the app); the Smartping channel was replaced.
+- Fix after a real call lost a customer query (version 4): no placeholder saves, re-summarise on new detail, no hang-up on an unconfirmed summary (server guard + test).
+
+## Console look (2026-12-25)
+
+- Admin restyled after Plivo's console (decision 87): icon menu with mono group labels and a bot switcher,
+  organization dropdown, role badge, avatar menu, new Home page (`/overview`). Checked in the browser as an
+  organization admin (Home, organization dropdown, bot switcher, collapsed menu, Team & roles). Not yet checked
+  as operator, viewer or super admin.
+- Delete bot from My bots (trash icon on each card) and from the Bot builder's "Delete this bot" box: one dialog that lists what is removed, warns when the bot is live and needs the bot's name typed (editor and up, as the API). Checked in the browser up to the confirm step; nothing deleted.
+- Bot delete fixed for bots with reference fields (decision 88, migration 0008). Deleted the two Wizard Test Clinic test bots through the new dialog; the organization and its test user remain.
+- Super admins: **+ New organization** on All organizations (the top-bar "Create new organization" link lands there), then "Add its first admin" opens that org's Team & roles. Typecheck clean; not clicked through as super admin.
+- New organization flow `/orgs/new` (decision 89), clicked through as an organization admin: created test org "Flow Test Clinic" with test editor flow-person@example.test. Not clicked through as super admin.
+- User details and passwords (decision 90): Your details on My account, Edit details / Reset password on All users, Forgot password? help on login. Tests: `test_auth.py::test_edit_own_details_and_super_admin_edit_and_reset`. Clicked through My account (name saved and restored) and the login help; All users not clicked (needs the super admin sign-in).
+- Removed Get started (/setup) and the setup guide links (decision 91); sign-up → Home, no org → New organization, no bot → New bot. Checked in the browser as org admin.
+- Admin restyled with the landing page's colours and font (decision 93). Checked Home and My bots in the browser.
+- `deploy.sh`: one-command server install/update with optional HTTPS (decision 94). Real fresh install tested in a separate copy (project sbtest, port 8099): database, extensions, app role, 26 tables (migration 0008) and super admin created automatically, generated login works; update run took a backup and passed; old-database guard stops a new .env. HTTPS (Caddy) checked only with `docker compose config`; not yet run on the real server.

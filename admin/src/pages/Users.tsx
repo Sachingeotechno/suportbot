@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActivityTable } from "../components/Activity";
-import { usePlatformUser, usePlatformUsers, useSetUserActive } from "../api/hooks";
+import { usePlatformUser, usePlatformUsers, useResetUserPassword, useSetUserActive, useUpdateUser } from "../api/hooks";
 import type { PlatformUser } from "../api/types";
-import { Badge, Button, Card, ErrorBox, Input, PageHeader, Table } from "../components/ui";
+import { Badge, Button, Card, ErrorBox, Field, fieldErr, Input, Notice, PageHeader, Table } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
 const date = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -84,25 +84,79 @@ function StatusBadges({ u }: { u: PlatformUser }) {
   );
 }
 
+function EditUser({ u, onDone }: { u: { id: string; email: string; full_name: string | null }; onDone: () => void }) {
+  const update = useUpdateUser();
+  const [name, setName] = useState(u.full_name ?? "");
+  const [email, setEmail] = useState(u.email);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    await update.mutateAsync({
+      id: u.id,
+      ...(name.trim() !== (u.full_name ?? "") ? { full_name: name.trim() } : {}),
+      ...(email.trim().toLowerCase() !== u.email ? { email: email.trim() } : {}),
+    });
+    onDone();
+  }
+  return (
+    <form onSubmit={submit} className="mb-5 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-[1fr_1.3fr_auto] sm:items-end">
+      <Field label="Full name" error={fieldErr(update.error, "full_name")}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
+      </Field>
+      <Field label="Email (they sign in with this)" error={fieldErr(update.error, "email")}>
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      </Field>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={update.isPending}>Save</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+      {update.error && !fieldErr(update.error, "email") && !fieldErr(update.error, "full_name") ? <div className="sm:col-span-3"><ErrorBox error={update.error} /></div> : null}
+    </form>
+  );
+}
+
 function UserDetail({ id, selfId }: { id: string; selfId: string }) {
   const q = usePlatformUser(id);
   const setActive = useSetUserActive();
+  const reset = useResetUserPassword();
+  const [editing, setEditing] = useState(false);
+  const [temp, setTemp] = useState<string | null>(null);
   const u = q.data;
   if (!u) return <Card title="User details"><ErrorBox error={q.error} />{q.isLoading && <p className="text-sm text-slate-500">Loading…</p>}</Card>;
   return (
     <Card
       title={u.full_name ? `${u.full_name} · ${u.email}` : u.email}
-      actions={!u.is_super_admin && u.id !== selfId ? (
-        <Button variant={u.is_active ? "danger" : "secondary"} disabled={setActive.isPending}
-                onClick={() => {
-                  if (u.is_active && !confirm(`Block ${u.email}? They will be signed out and cannot log in until you unblock them.`)) return;
-                  setActive.mutate({ id: u.id, is_active: !u.is_active });
-                }}>
-          {u.is_active ? "Block user" : "Unblock user"}
-        </Button>
-      ) : null}
+      actions={
+        <>
+          {!editing && <Button variant="secondary" onClick={() => setEditing(true)}>Edit details</Button>}
+          {!u.is_super_admin && (
+            <Button variant="secondary" disabled={reset.isPending}
+                    onClick={async () => {
+                      if (!confirm(`Give ${u.email} a new temporary password? Their current password stops working and they are signed out everywhere.`)) return;
+                      setTemp((await reset.mutateAsync(u.id)).temp_password);
+                    }}>
+              Reset password
+            </Button>
+          )}
+          {!u.is_super_admin && u.id !== selfId && (
+            <Button variant={u.is_active ? "danger" : "secondary"} disabled={setActive.isPending}
+                    onClick={() => {
+                      if (u.is_active && !confirm(`Block ${u.email}? They will be signed out and cannot log in until you unblock them.`)) return;
+                      setActive.mutate({ id: u.id, is_active: !u.is_active });
+                    }}>
+              {u.is_active ? "Block user" : "Unblock user"}
+            </Button>
+          )}
+        </>
+      }
     >
-      <ErrorBox error={setActive.error} />
+      {temp && (
+        <Notice onClose={() => setTemp(null)}>
+          New temporary password for {u.email}: <code className="font-mono font-semibold">{temp}</code>. Shown only now; share it privately.
+          They can change it under My account after signing in.
+        </Notice>
+      )}
+      {editing && <EditUser u={u} onDone={() => setEditing(false)} />}
+      <ErrorBox error={setActive.error || reset.error} />
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
         <div><dt className="text-slate-500">Joined</dt><dd>{date(u.created_at)}</dd></div>
         <div><dt className="text-slate-500">How</dt><dd>{u.signed_up_self ? "Signed up on the website" : "Added by an admin"}</dd></div>

@@ -9,14 +9,14 @@ export function Button({
   ...p
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" | "ghost" }) {
   const styles = {
-    primary: "bg-indigo-600 text-white hover:bg-indigo-700",
-    secondary: "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50",
+    primary: "bg-ink text-white hover:bg-indigo-700",
+    secondary: "bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50",
     danger: "bg-white text-red-600 ring-1 ring-red-200 hover:bg-red-50",
     ghost: "text-slate-600 hover:bg-slate-100",
   }[variant];
   return (
     <button
-      className={cx("whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition disabled:opacity-50", styles, className)}
+      className={cx("whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:opacity-50", styles, className)}
       {...p}
     />
   );
@@ -34,30 +34,30 @@ export function Field({ label, error, hint, children }: { label: string; error?:
 }
 
 const inputCls =
-  "w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
 
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input className={inputCls} {...p} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select className={inputCls} {...p} />;
 
 export function Card({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-xl border border-slate-200 bg-white">
       {(title || actions) && (
-        <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <h2 className="sb-label">{title}</h2>
           <div className="flex gap-2">{actions}</div>
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className="p-5">{children}</div>
     </section>
   );
 }
 
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <div className="mb-5">
-      <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-      {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
+    <div className="mb-6">
+      <h1 className="text-[26px] font-semibold tracking-tight text-ink">{title}</h1>
+      {subtitle && <p className="mt-1 text-[15px] text-slate-500">{subtitle}</p>}
     </div>
   );
 }
@@ -66,7 +66,7 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+        <thead className="border-b border-slate-200 font-mono text-[11px] uppercase tracking-[0.12em] text-slate-500">
           <tr>
             {head.map((h) => (
               <th key={h} className="px-3 py-2 font-medium">

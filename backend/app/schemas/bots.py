@@ -46,6 +46,9 @@ class VoiceSettings(BaseModel):
     voice_name: str | None = Field(None, max_length=60, description="Preset voice, e.g. Kore; empty = model default")
     max_minutes: int = Field(5, ge=1, le=15, description="A call ends after this many minutes")
     api_key_secret: str | None = Field(None, description="Gemini key secret; empty = the chat key when the chat model is Gemini")
+    greeting: str | None = Field(None, max_length=300, description="Exact first sentence on a call; empty = a short greeting")
+    end_call: bool = Field(False, description="The bot may end the call itself once the caller's request is done")
+    caller_number: Literal["confirm", "use"] = Field("confirm", description="Phone calls: confirm the calling number, or use it without asking")
 
 
 class QuickReply(BaseModel):

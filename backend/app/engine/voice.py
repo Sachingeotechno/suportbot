@@ -35,7 +35,7 @@ from app.engine.tool_executor import Turn, execute_tool, token_card
 from app.engine.tool_factory import build_toolset
 from app.services.bots import has_ready_knowledge, with_knowledge
 from app.llm import LLMError
-from app.llm.base import ToolCall
+from app.llm.base import ToolCall, ToolSpec
 from app.llm.live import FakeLive, GeminiLive, LiveUpstream, setup_message
 from app.models import Conversation, Message
 from app.services import usage as usage_svc
@@ -51,9 +51,43 @@ VOICE CALL (these rules win over the ones above for this conversation):
 - You are speaking on a live voice call. Use short, natural spoken sentences (one to three per reply). No markdown, lists, emojis, links or citation numbers.
 - Speak the language the caller speaks (English, Hindi or Hinglish) and switch when they switch.
 - Read reference numbers slowly, character by character. Repeat phone numbers back digit by digit to check them.
+- Call a tool that saves something only when you have every detail it needs from the caller. Never fill a field with a
+  placeholder such as "pending" or with a guess: ask for the missing detail first.
+- If the caller adds or changes a detail after you read a summary, call the same tool again with the new detail; the new
+  summary replaces the old one. Then read it and ask again.
 - When a tool returns needs_confirmation, say the summary briefly and ask if you should confirm. {confirm_hint}
   Do NOT call the tool again to confirm: the server saves it and sends you a [SERVER NOTE] with the result. Never say it is done before that note.
-- Text that starts with [SERVER NOTE] comes from the server, not the caller: act on it and tell the caller what it says."""
+- Text that starts with [SERVER NOTE] comes from the server, not the caller: act on it and tell the caller what it says.
+- Never say goodbye while a summary is still waiting for the caller's yes: ask them to confirm first."""
+
+
+END_CALL = ToolSpec(
+    name="end_call",
+    description=(
+        "End the phone call. Use it only when the caller's request is fully handled (or they want to go) and you "
+        "have said a short goodbye. The line drops right after your goodbye finishes playing."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"reason": {"type": "string", "description": "A few words: why the call is ending"}},
+        "required": ["reason"],
+    },
+)
+
+
+def voice_toolset(snapshot: dict) -> tuple[list, dict]:
+    """The chat tools, plus end_call when the bot may hang up (voice.end_call, decision 86)."""
+    tools, bindings = build_toolset(snapshot)
+    if ((snapshot.get("config") or {}).get("voice") or {}).get("end_call"):
+        tools = [*tools, END_CALL]
+    return tools, bindings
+
+
+def opening_note(cfg: dict) -> str:
+    greeting = ((cfg.get("voice") or {}).get("greeting") or "").strip()
+    if greeting:
+        return f"The call has just started. Say exactly this greeting, then wait for the caller: {greeting}"
+    return "The call has just started. Greet the caller in one short sentence and ask how you can help."
 
 
 class VoiceError(Exception):
@@ -101,7 +135,7 @@ class VoiceSession:
         self.send_json, self.send_bytes = send_json, send_bytes
         self.upstream = upstream
         self.cfg = snapshot["config"]
-        self.tools, self.bindings = build_toolset(snapshot)
+        self.tools, self.bindings = voice_toolset(snapshot)
         self.turn: Turn | None = None
         self.user_buf, self.bot_buf = "", ""
         self.user_closed = True
@@ -112,6 +146,7 @@ class VoiceSession:
         self.started = time.monotonic()
         self.closed = False
         self.ended_reason: str | None = None
+        self.hang_up = False  # end_call was called: end once the goodbye turn is done
 
     @property
     def max_seconds(self) -> int:
@@ -138,7 +173,7 @@ class VoiceSession:
                 snap = with_knowledge(self.snapshot, await has_ready_knowledge(s, UUID(self.snapshot["bot"]["id"])))
                 if snap is not self.snapshot:  # knowledge finished loading after publish (decision 80)
                     self.snapshot = snap
-                    self.tools, self.bindings = build_toolset(snap)
+                    self.tools, self.bindings = voice_toolset(snap)
                 embedder = await embedding_provider(s, self.org_id, self.cfg) if self.snapshot.get("has_knowledge") else None
             except LLMError as e:
                 raise VoiceError("voice_unavailable", str(e)) from e
@@ -156,8 +191,7 @@ class VoiceSession:
             raise VoiceError("voice_unavailable", str(e)) from e
         if history:
             await self.upstream.send({"clientContent": {"turns": history, "turnComplete": False}})
-        await self._note("The call has just started. Greet the caller in one short sentence and ask how you can help."
-                         if not history else "The caller switched to a voice call. Say briefly that you are listening.")
+        await self._note(opening_note(self.cfg) if not history else "The caller switched to a voice call. Say briefly that you are listening.")
         metrics.VOICE_SESSIONS.inc(outcome="started")
         return {"type": "ready", "conversation_id": str(self.conversation_id), "max_seconds": self.max_seconds}
 
@@ -254,6 +288,17 @@ class VoiceSession:
 
     async def _tool(self, fc: dict) -> dict:
         call = ToolCall(id=fc.get("id") or "", name=fc.get("name") or "", args=fc.get("args") or {})
+        if call.name == END_CALL.name and END_CALL in self.tools:
+            p = self.turn.state.get("pending_action") or {}
+            if p.get("status") == "awaiting_confirmation":  # do not drop the line on an unsaved summary
+                return {"id": call.id, "name": call.name, "response": {"result": {
+                    "status": "refused", "summary": p.get("summary"),
+                    "instructions": "Nothing is saved yet. Read this summary to the caller and ask them to confirm, "
+                                    "or ask if they want to cancel. Do not say goodbye yet."}}}
+            self.hang_up = True
+            self.debug["tool_calls"].append({"name": call.name, "args": call.args, "result": {"status": "ok"}, "ms": 0})
+            return {"id": call.id, "name": call.name, "response": {"result": {
+                "status": "ok", "instructions": "If you have not said goodbye yet, say one short goodbye sentence now. Do not ask anything else."}}}
         b = self.bindings.get(call.name)
         last = self.executed_this_turn
         if last and b and b.kind in ("write", "status") and last.get("action") == call.name:
@@ -332,7 +377,9 @@ class VoiceSession:
             await self.send_json({"type": "debug", **self.debug, "usage": {"tokens_in": tin, "tokens_out": tout},
                                   "state": {k: self.turn.state[k] for k in ("pending_action",) if k in self.turn.state}})
         self.debug = {"tool_calls": [], "errors": []}
-        if self.ended_reason is None and self.turn.handoff:
+        if self.ended_reason is None and self.hang_up:
+            await self.end("completed")
+        elif self.ended_reason is None and self.turn.handoff:
             self.turn.handoff = None
             await self.end("handoff")
         elif self.ended_reason is None and over:

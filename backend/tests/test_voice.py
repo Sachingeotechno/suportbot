@@ -57,13 +57,15 @@ class Call:
         await self.wait_turns(before + turns)
 
 
-async def _open(api, uniq, channel="playground"):
+async def _open(api, uniq, channel="playground", voice: dict | None = None):
     org, h = await api.org_admin("voice", uniq)
     bot = await api.hospital(h)
     org_id = UUID(org)
     async with session_scope(org_id=org_id) as s:
         b = await bots_svc.get_bot(s, org_id, UUID(bot["id"]))
         snap = await bots_svc.build_snapshot(s, b)
+        if voice:
+            snap["config"]["voice"] = {**(snap["config"].get("voice") or {}), **voice}
         conv = Conversation(org_id=org_id, bot_id=b.id, bot_version_id=None, channel=channel, state={})
         s.add(conv)
         await s.flush()
@@ -164,6 +166,50 @@ async def test_voice_settings_and_public_config(api, client, uniq):
     bot = await api.hospital(h)
     r = await client.get(f"/api/admin/bots/{bot['id']}", headers=h)
     cfg = r.json()["draft_config"] if "draft_config" in r.json() else r.json()["config"]
-    assert cfg["voice"] == {"enabled": False, "model": "gemini-4-live", "voice_name": None, "max_minutes": 5, "api_key_secret": None}
+    assert cfg["voice"] == {"enabled": False, "model": "gemini-4-live", "voice_name": None, "max_minutes": 5, "api_key_secret": None,
+                            "greeting": None, "end_call": False, "caller_number": "confirm"}
     bad = await client.patch(f"/api/admin/bots/{bot['id']}", headers=h, json={"config": {**cfg, "voice": {**cfg["voice"], "max_minutes": 60}}})
     assert bad.status_code == 422
+
+
+async def test_voice_end_call_greeting_and_caller_number(api, uniq):
+    """voice.greeting is the first line, end_call lets the bot hang up after its goodbye (decision 86)."""
+    from app.api.public.twilio import caller_rules
+    from app.engine.voice import opening_note
+
+    org_id, cid, sess, call, pump, up, _ = await _open(
+        api, uniq, channel="phone", voice={"greeting": "Welcome to the clinic. Booking or a question?", "end_call": True})
+    try:
+        names = {f["name"] for f in up.setup["tools"][0]["functionDeclarations"]}
+        assert "end_call" in names
+        assert opening_note(sess.cfg).endswith("Welcome to the clinic. Booking or a question?")
+        assert "Greet the caller in one short sentence" in opening_note({"voice": {}})
+        # A summary waiting for a yes blocks the hang-up.
+        day = next_day({0, 1, 2, 3, 4})
+        args = {"patient_name": "Ravi Kumar", "age": 30, "phone": "9876543210", "department": "OPD", "appointment_date": day.isoformat()}
+        await call.say("call book_appointment " + json.dumps(args))
+        await call.say('call end_call {"reason": "done"}')
+        assert not sess.closed and "end_call: refused" in json.dumps(call.out[-12:], default=str)
+        await call.say("nahi", turns=2)  # cancel it; now the bot may hang up
+        await call.say('call end_call {"reason": "done"}')
+        for _ in range(100):
+            if call.events("ended"):
+                break
+            await asyncio.sleep(0.02)
+        assert call.events("ended")[-1]["reason"] == "completed" and sess.closed
+    finally:
+        await sess.end("stopped")
+        pump.cancel()
+
+    # Off by default: no end_call tool, and the usual short greeting.
+    _, _, sess2, _, pump2, up2, _ = await _open(api, uniq, channel="phone")
+    try:
+        assert "end_call" not in {f["name"] for f in up2.setup["tools"][0]["functionDeclarations"]}
+    finally:
+        await sess2.end("stopped")
+        pump2.cancel()
+
+    ask = caller_rules("+919876543210", sms=False)
+    use = caller_rules("+919876543210", sms=False, mode="use")
+    assert "Shall I use the number" in ask and "Shall I use the number" not in use
+    assert "without asking" in use and "9876543210" in use

@@ -266,3 +266,83 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     their call-customer API; our own `customer_number`, name and purpose ride in `custom_parameters` so the bot knows who
     it called and why. The audit log masks the number called.
 
+82. **Admin menu follows the build order; roles decide what shows** (2026-12-24). The flat list of 13 modules
+    confused new users, so the sidebar is grouped as Get started → Build your bot → Test & go live → Daily work →
+    Organization (→ Platform for super admins), with plainer names (Team & roles, Reports, Records, Test chat).
+    A new `/setup` page walks through eight steps (organization, team, model key, bot from a template, knowledge,
+    test, publish, channel); each step's done/locked state is read from existing APIs, so nothing new is stored.
+    Menu items and the "What each role can do" table come from one list in `admin/src/routes/modules.ts`; the
+    server's `require(...)` checks stay the real gate. After sign-in, builders land on Get started until a bot is
+    live, operators on Conversations, viewers on Reports, super admins on the platform overview.
+83. **Setup is one full-screen page per step, sign-up included** (2026-12-24). Following Vapi and LiveKit Cloud,
+    the first run is a single journey of eight pages: Account → Organization → Bot (these three are sign-up,
+    still one `/auth/signup` call at the end) → AI model → Knowledge → Team → Publish → Go live. Each page asks
+    one thing, with Back and, where optional, Skip; a step rail on the left shows what is done. `/setup` renders
+    outside the dashboard layout, opens on the first unfinished step and replaces the checklist page from
+    decision 82. Done-state still comes from existing APIs; nothing new is stored.
+84. **One "My bots" page; templates are chosen inside "New bot"** (2026-12-24). Bots and Templates were two pages
+    showing internal names (`job_opening`, `book_appointment`), so users could not tell where to start. Now
+    **My bots** shows each bot as a card with its state (Draft / Live vN / Paused) and the one next step, plus
+    shortcuts (Edit, Knowledge, Test chat, Channels, Conversations). **+ New bot** opens a full-screen, three-page
+    flow: what it should do (template cards in plain words: actions become "✓ Book appointment", entities
+    become "Comes with lists of departments, doctors"; token formats are hidden) → name and model key → ready,
+    with the next steps in order. The same picker is used in sign-up and Get started. Import/export moved
+    into a folded section of My bots; `/templates` redirects to `/bots/new`. `GET /auth/signup` now also returns
+    each template's entities and actions so sign-up can show the same cards.
+85. **Every phone media stream goes through the WebSocket location in nginx** (2026-12-24). The upgrade rule
+    listed Twilio's stream path only, so Plivo and Smartping streams were answered by the plain `/api/` proxy
+    and failed. The regex now names all three; any new provider's stream path must be added there too.
+86. **Phone call settings: opening line, the bot may hang up, caller number without asking** (2026-12-25).
+    Three optional `voice` settings, set per bot in **Bot builder → Voice calls**: `greeting` (the exact first
+    sentence on a call; empty = a short greeting, as before), `end_call` (adds an `end_call` tool on voice calls
+    only; after the goodbye turn the server ends the session with reason `completed`, and the phone relay waits
+    until the goodbye has played, measured from the audio sent, 1.5–15 s, before dropping the line) and
+    `caller_number` (`confirm` = ask "Shall I use the number you are calling from?", as before; `use` = fill the
+    mobile number from the calling number without asking). Defaults keep existing bots unchanged.
+    The server refuses `end_call` while a summary is waiting for the caller's yes, and the voice rules say: save only
+    with every detail (no placeholders), call the tool again when the caller adds detail, never say goodbye on an
+    unconfirmed summary. Found on a real call: the bot saved "Pending query", got the query later and hung up unsaved.
+87. **Console look for the admin, after Plivo's console** (2026-12-25). Left menu: logo with a collapse button
+    (icons only, remembered in `sb.nav`), a bot switcher card at the top (current bot, its state, + New bot), then
+    groups with small mono labels: Build, Deploy, Monitor, Organization, Platform; each item has an icon
+    (`components/Icon.tsx`). Top bar: organization switcher dropdown (count, role under each name, check on the
+    current one, "Create new organization"), the user's role as a badge, a Setup guide button and an avatar menu
+    (My account, Sign out). New **Home** page (`/overview`, every role): organization ID and bot address to copy,
+    tokens this month, bot state, a dismissible phone-calls banner, last-30-day figures and a /get-started card with
+    Build / Deploy / Monitor tiles chosen by role. After sign-in, everyone with an organization lands on Home
+    (editors without a bot still go to Get started). Styles: the indigo scale is remapped to one blue in
+    `index.css` so every screen matches; cards, tables and buttons got the same mono labels, borders and radius.
+88. **Foreign keys between rows a bot owns are checked at commit** (2026-12-25). Deleting a bot from the hospital
+    template failed: a cascade removed its entities while a reference field (doctor -> department) still pointed
+    at one, and Postgres checked that reference mid-cascade. Migration 0008 makes four such keys DEFERRABLE
+    INITIALLY DEFERRED (entity_fields.ref_entity_id, actions.entity_id, data_sources.secret_id,
+    conversations.contact_id), so a bot or organization delete succeeds once the whole tree is gone, and a direct
+    delete of a row still in use still fails. Test: test_platform.py::test_delete_bot_with_reference_fields.
+89. **A new organization and its people in one full-screen flow** (2026-12-25). Creating an organization lived in
+    two places (Team & roles, All organizations) and people were added on yet another card. Now every entry (the
+    top-bar "Create new organization", **+ New organization** on All organizations and on Team & roles) opens
+    `/orgs/new`: Organization (name, short name filled in from it) → People (email, name, role cards; the
+    temporary password is shown once per new person; for a super admin the first role offered is Organization
+    admin, since the organization starts empty) → Ready (summary, "Create its first bot", "Add more people").
+    The inline create form was removed.
+90. **Users edit their own details; super admins edit anyone and reset passwords; "Forgot password?" explains the
+    admin reset** (2026-12-25). `PATCH /auth/me` changes your own name, or your email (needs your current password,
+    must be unused; audited `auth.profile_changed`); shown as **Your details** on My account. Super admins: `PATCH
+    /users/{id}` also takes `full_name` and `email` (audited `user.update`), and `POST /users/{id}/reset-password`
+    gives a temporary password shown once and signs the user out everywhere (not for super admins); both on
+    **All users → Details**. The login page's **Forgot password?** says who can reset it (organization admin in
+    Team & roles, or the platform administrator in All users): there is no email sending yet, so no reset link.
+91. **No Get started page or setup guide** (2026-12-25). The `/setup` journey, its menu item, the sidebar "Help & setup
+    guide" box and the header "Setup guide" button are removed (code deleted, not hidden). After sign-up people land on
+    Home; with no organization they go to New organization (`/orgs/new`); an editor with no bot goes to New bot.
+    Old `/setup` links fall through to Home. Each page (My bots, Knowledge, Channels…) is reached from the menu.
+93. **Admin uses the landing page's colours and type** (2026-12-25). Replaces the Render look: deep green #0b3327
+    for main buttons and dark panels (hover #1d5a48), marigold #f7b32b as the accent (current step, focus ring,
+    chart bars), pale green #e6f2ec for highlights and selected items, green-greys for text and lines (ink #0e211a,
+    grey #52645c, line #cfdad4), Helvetica Neue, 6px corners, all from `landing/styles.css`. Done by remapping the
+    Tailwind indigo, slate and green scales in `admin/src/index.css`, so every screen follows.
+94. **One `deploy.sh` for install and updates** (2026-12-25). Docker Compose stays the runtime. First run writes
+    `.env` with random secrets and production settings; `--domain` adds Caddy (generated `docker/caddy/`, not
+    committed) for HTTPS, which phone providers need, and keeps the app port on localhost. Each later run pulls,
+    dumps the database to `backups/`, rebuilds, waits for a healthy API and checks `/health`; `.env` is never
+    overwritten.

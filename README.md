@@ -258,6 +258,32 @@ Build the widget on its own: `cd widget && npm install && npm run build` (fails 
   framed), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, no server version. Enable the HSTS
   line in `admin/nginx-security.conf` once served over HTTPS. See `docs/SECURITY_REVIEW.md`.
 
+### Deploy on a server (`deploy.sh`)
+
+One script installs and updates SupportBot on a Linux server (Ubuntu/Debian):
+
+```bash
+git clone https://github.com/Sachingeotechno/suportbot.git supportbot && cd supportbot
+./deploy.sh --domain bot.example.com --email you@example.com --install-docker
+```
+
+- **First run** creates `.env` (permissions 600) with random `JWT_SECRET`, `APP_MASTER_KEY`, database
+  passwords and a super admin password, sets `APP_ENV=production` and `ALLOW_FAKE_LLM=false`, then prints the
+  super admin login once. Back up `.env`: `APP_MASTER_KEY` is needed to read stored secrets.
+- **`--domain`** adds Caddy in front (ports 80/443, automatic Let's Encrypt certificate, WebSockets for phone
+  calls) and binds the app port to localhost. Point the domain's DNS at the server first. Phone webhooks then use
+  `https://<domain>/api/v1/webhooks/...`. Without a domain it serves plain HTTP on `WEB_PORT` (8080).
+- **Updates**: run `./deploy.sh` again. It pulls the code (`git pull --ff-only`), saves a database dump to
+  `backups/pre-deploy-*.sql.gz`, rebuilds, starts the services (migrations run on API start), waits until the
+  API is healthy and checks `/health`. It never overwrites `.env`; edit it and rerun to change settings.
+- **Database**: nothing to do by hand. On the first start Postgres creates the database, the pgvector and other
+  extensions and the app's non-superuser role (`docker/postgres/init.sh`); the API creates every table and the
+  super admin. The script then checks the migration, table count, pgvector, the app role and the super admin, and
+  stops with a message if any is missing. If a database from an earlier install is still there while `.env` is new,
+  it stops before starting anything (put the old `.env` back, or `docker compose down -v` for a clean start).
+- Other options: `--port N` (app port, default 8080), `--no-pull`, `--no-backup`, `--help`. Needs Docker Compose 2.24 or newer (installed by
+  `--install-docker`).
+
 ### Production checklist
 
 1. `APP_ENV=production`, a random 32+ character `JWT_SECRET`, a generated `APP_MASTER_KEY`
@@ -267,6 +293,13 @@ Build the widget on its own: `cd widget && npm install && npm run build` (fails 
 3. `METRICS_TOKEN` set if port 8000 is reachable; scrape `/metrics`, alert on `/health` ≠ ok.
 4. `BACKUP_PATH` on a separate disk, copied off-site; run `verify.sh` after setup and monthly.
 5. Turn on two-factor login for org admins; set org budgets and retention.
+
+### Accounts and passwords
+
+- **My account** (avatar menu): change your name, email (needs your current password), password and two-factor login.
+- **Team & roles** (organization admin): reset a member's password (temporary password, shown once) or two-factor login, change roles.
+- **All users** (super admin): edit anyone's name or email, reset their password, block or unblock them.
+- **Forgot password?** on the login page explains the above; emailed reset links need email sending, which is not set up yet.
 
 ## Voice calls (Gemini Live)
 
@@ -281,6 +314,9 @@ editors can try it from **Playground → Voice call** on the draft. Turn it on p
 - Transcripts are stored as normal messages (marked `voice`), so Conversations, Analytics and the token budget include calls.
 - Needs a Gemini key (`api_key_secret` in the voice settings, else the chat key when the chat model is Gemini, else
   `GEMINI_API_KEY`). The offline model (`fake`) has a voice stand-in used by `tests/test_voice.py`.
+- Phone call options (same section): **First sentence on a call** (said word for word), **Let the bot end the call
+  itself** (an `end_call` tool; the line drops after the goodbye has played) and **Caller's mobile number** (ask to
+  confirm the calling number, or use it without asking).
 - nginx forwards the WebSocket upgrade for the two voice paths (`admin/nginx.conf`). Behind another proxy or load
   balancer, allow WebSockets with a read timeout above 15 minutes.
 - Browsers allow the microphone only on `https://` pages (or `localhost`).
@@ -340,6 +376,30 @@ nothing; a connection with a wrong key is refused before it is accepted.
   Smartping rings the customer and opens the same WebSocket; the bot greets them by name and says why it called.
 - No booking SMS (Smartping's voice API has none); keypad confirmation is not in their spec, so callers say "yes".
 - Code: `app/api/public/smartping.py`, `app/channels/smartping.py`; tests `tests/test_smartping.py`.
+
+## Admin menu and roles
+
+Sign-up is one full-screen journey, one page per step: Account → Organization → Bot. It ends on **Home**, which
+shows the organization, the bot's state and quick links. There is no separate setup guide (decision 91).
+
+**My bots** lists bots as cards, each with its state and next step. **+ New bot** (`/bots/new`) is three
+full-screen pages: pick what it should do (templates in plain words), name it, then the next steps. Import and
+export are in the folded section at the bottom of My bots. **New organization** (`/orgs/new`) creates the
+organization and adds its people in one flow.
+
+The sidebar groups: **Home**, **Build**, **Deploy**, **Monitor** and **Organization**; super admins also see
+**Platform**.
+Each person sees only what their role allows:
+
+| Role | Can |
+| --- | --- |
+| Viewer | Reports and the team list (read only) |
+| Operator | + answer chats that need a person, see and edit records |
+| Editor | + build, test and publish bots, templates, knowledge, website chat keys, outbound calls |
+| Organization admin | + team members and roles, API keys, phone/WhatsApp numbers, outside data, retention, audit log |
+| Super admin | Every organization, user and bot, plus the platform console |
+
+The same table is on **Team & roles**. The menu list is `admin/src/routes/modules.ts`; the API enforces the roles.
 
 ## Sign-up and the user directory
 

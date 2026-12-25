@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useChangePassword, useTotpDisable, useTotpEnable, useTotpSetup } from "../api/hooks";
+import { useChangePassword, useTotpDisable, useTotpEnable, useTotpSetup, useUpdateMe } from "../api/hooks";
 import { Badge, Button, Card, ErrorBox, Field, fieldErr, Input, PageHeader } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
@@ -52,7 +52,50 @@ function TwoFactor() {
         </div>
       )}
       <ErrorBox error={!fieldErr(disable.error, "password") && !fieldErr(disable.error, "code") && disable.error} />
-      <p className="mt-3 text-xs text-slate-500">Lost your phone? An org admin can reset two-factor login for you on the Organizations page.</p>
+      <p className="mt-3 text-xs text-slate-500">Lost your phone? Your organization admin can reset two-factor login for you under Team & roles.</p>
+    </Card>
+  );
+}
+
+function Details() {
+  const { me } = useAuth();
+  const update = useUpdateMe();
+  const [name, setName] = useState(me?.user.full_name ?? "");
+  const [email, setEmail] = useState(me?.user.email ?? "");
+  const [pw, setPw] = useState("");
+  const [saved, setSaved] = useState<string | null>(null);
+  const emailChanged = email.trim().toLowerCase() !== (me?.user.email ?? "");
+  const nameChanged = name.trim() !== (me?.user.full_name ?? "");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setSaved(null);
+    const msg = emailChanged ? "Saved. Sign in with your new email from now on." : "Saved.";
+    await update.mutateAsync({
+      ...(nameChanged ? { full_name: name.trim() } : {}),
+      ...(emailChanged ? { email: email.trim(), current_password: pw } : {}),
+    });
+    setPw("");
+    setSaved(msg);
+  }
+  return (
+    <Card title="Your details">
+      <form onSubmit={submit} className="grid max-w-md gap-3">
+        <Field label="Full name" error={fieldErr(update.error, "full_name")}>
+          <Input value={name} onChange={(e) => { setName(e.target.value); setSaved(null); }} required minLength={1} maxLength={100} />
+        </Field>
+        <Field label="Email (you sign in with this)" error={fieldErr(update.error, "email")}>
+          <Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setSaved(null); }} required />
+        </Field>
+        {emailChanged && (
+          <Field label="Current password" hint="Needed to change your email." error={fieldErr(update.error, "current_password")}>
+            <Input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          </Field>
+        )}
+        <div><Button type="submit" disabled={update.isPending || (!nameChanged && !emailChanged)}>Save details</Button></div>
+        <ErrorBox error={!fieldErr(update.error, "email") && !fieldErr(update.error, "current_password") && !fieldErr(update.error, "full_name") && update.error} />
+        {saved && <p className="text-sm text-green-700">{saved}</p>}
+      </form>
     </Card>
   );
 }
@@ -86,8 +129,9 @@ export default function Account() {
   return (
     <div className="space-y-4">
       <PageHeader title="My account" subtitle={me?.user.email} />
-      <TwoFactor />
+      <Details />
       <Password />
+      <TwoFactor />
     </div>
   );
 }

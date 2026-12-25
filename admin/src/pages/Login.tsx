@@ -15,6 +15,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [needCode, setNeedCode] = useState(false);
   const [code, setCode] = useState("");
+  const [forgot, setForgot] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -70,6 +71,20 @@ export default function Login() {
                   {showPw ? "Hide" : "Show"}
                 </button>
               </div>
+              <div className="-mt-2 text-right">
+                <button type="button" onClick={() => setForgot((v) => !v)} aria-expanded={forgot}
+                        className="text-sm text-neutral-600 underline-offset-4 hover:text-black hover:underline">
+                  Forgot password?
+                </button>
+              </div>
+              {forgot && (
+                <div className="rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
+                  <p className="font-medium text-neutral-900">Ask your organization admin for a new password.</p>
+                  <p className="mt-1">They open <b>Team &amp; roles</b>, find you under Members and choose <b>Reset password</b>. You get a
+                    temporary password to sign in with, then set your own under <b>My account</b>.</p>
+                  <p className="mt-1">If you are the organization admin, ask the platform administrator: they can reset it from <b>All users</b>.</p>
+                </div>
+              )}
             </>
           )}
 
@@ -138,7 +153,7 @@ export function LoginInput({ className = "", ...p }: InputHTMLAttributes<HTMLInp
   return (
     <input
       {...p}
-      className={"h-12 w-full rounded-md border border-neutral-400 bg-white px-3.5 text-base outline-none focus:border-[#0b3327] focus:ring-2 focus:ring-[#f7b32b] " + className}
+      className={"h-12 w-full rounded-md border border-neutral-400 bg-white px-3.5 text-base outline-none focus:border-[#0b3327] focus:ring-2 focus:ring-[#f7b32b]/40 " + className}
     />
   );
 }

@@ -125,13 +125,18 @@ async def incoming_call(request: Request, x_twilio_signature: Annotated[str | No
     return twiml(f'<Connect><Stream url={quoteattr(stream)}><Parameter name="token" value={quoteattr(tok)}/></Stream></Connect>')
 
 
-def caller_rules(caller: str, sms: bool) -> str:
+def caller_rules(caller: str, sms: bool, mode: str = "confirm") -> str:
     num = local_number(caller)
     if not num:
         return ""
+    if mode == "use":  # voice.caller_number = "use" (decision 86)
+        ask = f"""When a form needs their mobile number, use {num} without asking for it or reading it out.
+  Only if the caller says they want a different number, ask for it and repeat it back."""
+    else:
+        ask = f"""When a form needs their mobile number, ask
+  "Shall I use the number you are calling from, ending {num[-4:]}?" If they agree, use {num}; if not, ask for the number and repeat it back."""
     return f"""
-- This is a PHONE call. The caller is calling from {num}. When a form needs their mobile number, ask
-  "Shall I use the number you are calling from, ending {num[-4:]}?" If they agree, use {num}; if not, ask for the number and repeat it back.
+- This is a PHONE call. The caller is calling from {num}. {ask}
 - After a booking is saved, read the reference number slowly.""" + (" Then say it will also come by SMS to the number they are calling from." if sms else "")
 
 
@@ -207,8 +212,12 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
     buttons: list[dict] = []
     sms_tasks: set[asyncio.Task] = set()
     closed = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    plays_until = loop.time()  # when the audio sent so far finishes playing at the caller's end
 
     async def send_bytes(pcm24: bytes) -> None:
+        nonlocal plays_until
+        plays_until = max(plays_until, loop.time()) + len(pcm24) / 48000  # 24 kHz, 16-bit mono
         ulaw = outbound.convert(pcm24)
         if ulaw and ws.client_state == WebSocketState.CONNECTED:
             out = wire.audio(ulaw)
@@ -216,9 +225,10 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
                 await ws.send_text(json.dumps(m))
 
     async def send_json(e: dict) -> None:
-        nonlocal buttons
+        nonlocal buttons, plays_until
         t = e.get("type")
         if t == "interrupted" and ws.client_state == WebSocketState.CONNECTED:
+            plays_until = loop.time()
             await ws.send_text(json.dumps(wire.clear()))  # the caller spoke over the bot
         elif t == "buttons":
             buttons = e.get("buttons") or []
@@ -232,7 +242,8 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
     sess = VoiceSession(org_id=ch.org_id, conversation_id=conv_id, snapshot=version.snapshot, channel="phone",
                         send_json=send_json, send_bytes=send_bytes,
                         confirm_hint="The caller can say yes, or press 1 on the phone keypad to confirm (2 to cancel).",
-                        extra_rules=caller_rules(caller, sms_on(ch)) + extra)
+                        extra_rules=caller_rules(caller, sms_on(ch), ((version.snapshot.get("config") or {}).get("voice") or {}).get("caller_number") or "confirm")
+                        + extra)
     try:
         await sess.open()
     except VoiceError as e:
@@ -277,7 +288,8 @@ async def relay_call(ws: WebSocket, ch: Channel, conv_id: UUID, caller: str, ver
         for t in tasks:
             t.cancel()
         await sess.end(sess.ended_reason or "disconnected")
-        await asyncio.sleep(1.5)  # let the last words play before the line drops
+        # Let the last words (the goodbye) finish playing before the line drops; at least 1.5 s, at most 15 s.
+        await asyncio.sleep(min(max(plays_until - loop.time() + 0.7, 1.5), 15.0))
         last = wire.finish(sess.ended_reason or "") if wire.finish else None
         if last and ws.client_state == WebSocketState.CONNECTED:
             try:
