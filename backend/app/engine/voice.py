@@ -49,7 +49,8 @@ VOICE_RULES = """
 
 VOICE CALL (these rules win over the ones above for this conversation):
 - You are speaking on a live voice call. Use short, natural spoken sentences (one to three per reply). No markdown, lists, emojis, links or citation numbers.
-- Speak the language the caller speaks (English, Hindi or Hinglish) and switch when they switch.
+- Speak the language the caller speaks (English, Hindi or Hinglish) and switch when they switch. Never say a single word
+  in any other language (no Japanese, Chinese or other filler words such as "subarashii"), even as an exclamation.
 - Read reference numbers slowly, character by character. Repeat phone numbers back digit by digit to check them.
 - Call a tool that saves something only when you have every detail it needs from the caller. Never fill a field with a
   placeholder such as "pending" or with a guess: ask for the missing detail first.
@@ -83,7 +84,9 @@ def voice_toolset(snapshot: dict) -> tuple[list, dict]:
     return tools, bindings
 
 
-def opening_note(cfg: dict) -> str:
+def opening_note(cfg: dict, outbound: bool = False) -> str:
+    if outbound:  # we called them: the inbound greeting ("how can I help?") does not fit; the outbound rules say what to say
+        return "The call has just started and the customer answered. Follow the OUTBOUND call rules: greet them, say who you are and why you are calling."
     greeting = ((cfg.get("voice") or {}).get("greeting") or "").strip()
     if greeting:
         return f"The call has just started. Say exactly this greeting, then wait for the caller: {greeting}"
@@ -191,7 +194,7 @@ class VoiceSession:
             raise VoiceError("voice_unavailable", str(e)) from e
         if history:
             await self.upstream.send({"clientContent": {"turns": history, "turnComplete": False}})
-        await self._note(opening_note(self.cfg) if not history else "The caller switched to a voice call. Say briefly that you are listening.")
+        await self._note(opening_note(self.cfg, outbound="OUTBOUND call" in self.extra_rules) if not history else "The caller switched to a voice call. Say briefly that you are listening.")
         metrics.VOICE_SESSIONS.inc(outcome="started")
         return {"type": "ready", "conversation_id": str(self.conversation_id), "max_seconds": self.max_seconds}
 

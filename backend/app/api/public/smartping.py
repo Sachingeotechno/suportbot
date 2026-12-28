@@ -40,9 +40,18 @@ async def channel_for_key(key: str) -> Channel | None:
     return ch
 
 
-def _parse(m: dict) -> tuple | None:
+def _parse(m: dict, lock: dict | None = None) -> tuple | None:
+    """Caller audio is the FIRST media track Smartping sends: on inbound calls it is labelled "inbound", but on
+    outbound calls the customer's voice can arrive as "outbound" (both labels are in Smartping's guide). The customer's
+    line streams from the moment the call connects, so it always comes first; a second track that starts later (an echo
+    of the bot's own audio) is ignored, so the bot never hears itself."""
     ev = m.get("event")
-    if ev == "media" and (m.get("media") or {}).get("track", "inbound") == "inbound":
+    if ev == "media":
+        track = (m.get("media") or {}).get("track") or "inbound"
+        if lock is None:
+            lock = {}
+        if lock.setdefault("track", track) != track:
+            return None
         return ("audio", (m.get("media") or {}).get("payload") or "")
     if ev == "dtmf":  # not in Smartping's guide; handled in case it is sent Twilio-style
         return ("dtmf", (m.get("dtmf") or {}).get("digit"))
@@ -95,13 +104,30 @@ async def media_stream(ws: WebSocket, key: str):
     buf = bytearray()
 
     def finish(reason: str) -> dict | None:
+        seen["ended:" + (reason or "?")] = 1
         if reason == "hangup":  # the caller already hung up
             return None
         if reason == "handoff":
             return transfer(ch.config, conversation_id=str(conv_id)) or hangup()
         return hangup()
 
+    # What Smartping actually sends, for diagnosing calls: media frames per track and other events (no audio, no numbers).
+    seen: dict[str, int] = {}
+    lock: dict = {}
+    began = asyncio.get_running_loop().time()
+
+    def parse(m: dict) -> tuple | None:
+        ev = str(m.get("event") or "?")
+        k = f"media:{(m.get('media') or {}).get('track', '-')}" if ev == "media" else ev
+        seen[k] = seen.get(k, 0) + 1
+        return _parse(m, lock)
+
     wire = Wire(audio=lambda a: frames(a, codec, sid, buf), clear=lambda: (buf.clear(), {"event": "clear", "streamSid": sid})[1],
-                parse=_parse, codec=codec, finish=finish)
-    log.info("smartping %s call with %s to bot %s (%s)", "outbound" if outbound else "inbound", mask(caller), ch.bot_id, codec)
-    await relay_call(ws, *call, wire, provider="smartping", extra=outbound_rules(custom) if outbound else "")
+                parse=parse, codec=codec, finish=finish)
+    log.info("smartping %s call with %s to bot %s (%s); start keys=%s mediaFormat=%s tracks=%s", "outbound" if outbound else "inbound",
+             mask(caller), ch.bot_id, codec, sorted(start), start.get("mediaFormat"), start.get("tracks"))
+    try:
+        await relay_call(ws, *call, wire, provider="smartping", extra=outbound_rules(custom) if outbound else "")
+    finally:
+        log.info("smartping call %s ended after %.0f s; caller track %s; received %s", conv_id,
+                 asyncio.get_running_loop().time() - began, lock.get("track"), seen)

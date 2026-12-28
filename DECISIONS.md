@@ -346,3 +346,8 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     committed) for HTTPS, which phone providers need, and keeps the app port on localhost. Each later run pulls,
     dumps the database to `backups/`, rebuilds, waits for a healthy API and checks `/health`; `.env` is never
     overwritten.
+95. **Smartping caller audio is the first media track** (2026-12-28). Outbound test calls connected and the bot spoke,
+    but it never heard the customer: only `track: "inbound"` audio was used, and Smartping's guide allows "inbound" or
+    "outbound". The stream now locks onto the first track that arrives (the customer's line streams from connect) and
+    ignores a later second track, so the bot cannot hear its own echo. Outbound calls also skip the fixed inbound
+    greeting and follow the outbound rules. Each Smartping call logs its tracks, events, end reason and length.

@@ -211,3 +211,31 @@ async def test_smartping_outbound_call_api(api, client, uniq, monkeypatch):
     assert "calling from 9876543210" in system  # the customer's number, not the DID
     ws.put(None)
     await asyncio.wait_for(call, 10)
+
+
+def test_caller_audio_on_any_track_and_no_echo():
+    """Outbound calls can label the customer's voice "outbound": take the first track seen, ignore a later second one."""
+    from app.api.public.smartping import _parse
+
+    def media(track):
+        return {"event": "media", "media": {"track": track, "payload": "AAA="}}
+
+    lock: dict = {}
+    assert _parse(media("outbound"), lock) == ("audio", "AAA=")  # outbound call: customer audio arrives as "outbound"
+    assert _parse(media("inbound"), lock) is None  # a later second track (bot echo) is ignored
+    assert _parse(media("outbound"), lock) == ("audio", "AAA=")
+    lock = {}
+    assert _parse(media("inbound"), lock) == ("audio", "AAA=")  # inbound calls unchanged
+    assert _parse(media("outbound"), lock) is None
+    assert _parse({"event": "media", "media": {"payload": "AAA="}}, {}) == ("audio", "AAA=")  # no label: caller audio
+    assert _parse({"event": "stop"}) == ("stop",)
+
+
+def test_outbound_call_skips_the_inbound_greeting():
+    from app.api.public.smartping import outbound_rules
+    from app.engine.voice import opening_note
+
+    cfg = {"voice": {"greeting": "Welcome! Are you an existing customer?"}}
+    assert "Welcome!" in opening_note(cfg)
+    note = opening_note(cfg, outbound="OUTBOUND call" in outbound_rules({"First_Name": "Asha", "purpose": "follow up"}))
+    assert "Welcome!" not in note and "OUTBOUND" in note
