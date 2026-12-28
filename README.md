@@ -287,6 +287,10 @@ git clone https://github.com/Sachingeotechno/suportbot.git supportbot && cd supp
 - **Server already runs nginx on 80/443**: `./deploy.sh --behind-proxy` skips Caddy, keeps the app on 127.0.0.1
   and writes `nginx-supportbot.conf` (WebSockets, long timeouts for calls); the script prints the commands to
   enable it and get a certificate with certbot. The mode is remembered in `.env` (`DEPLOY_PROXY=1`).
+- **Change the domain**: point the new domain's DNS at the server, then `./deploy.sh --domain new.example.com`.
+  It updates `DEPLOY_DOMAIN`, `PUBLIC_BASE_URL` and `CORS_ORIGINS` and rewrites the Caddy or nginx config; behind
+  nginx, copy the new `nginx-supportbot.conf`, reload nginx and run certbot for the new name. Then update phone
+  webhooks and website embed codes to the new address.
 - Other options: `--port N` (app port, default 8080), `--no-pull`, `--no-backup`, `--help`. Needs Docker Compose 2.24 or newer (installed by
   `--install-docker`).
 

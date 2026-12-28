@@ -115,7 +115,13 @@ if [[ ! -f .env ]]; then
   [[ -n "$DOMAIN" ]] && setenv CORS_ORIGINS "[\"https://$DOMAIN\"]"
 else
   say "Using the existing .env"
-  [[ -n "$DOMAIN" && -z "$(getenv PUBLIC_BASE_URL)" ]] && setenv PUBLIC_BASE_URL "https://$DOMAIN"
+  OLD_DOMAIN="$(getenv DEPLOY_DOMAIN)"
+  if [[ -n "$DOMAIN" && "$DOMAIN" != "$OLD_DOMAIN" ]]; then
+    # New or changed domain: switch every setting that holds it (webhook address, allowed origin).
+    [[ -n "$OLD_DOMAIN" ]] && warn "Changing the domain from $OLD_DOMAIN to $DOMAIN."
+    setenv PUBLIC_BASE_URL "https://$DOMAIN"
+    setenv CORS_ORIGINS "[\"https://$DOMAIN\"]"
+  fi
   [[ "$(getenv APP_ENV)" == "production" ]] || warn "APP_ENV is not 'production' in .env."
 fi
 [[ -n "$PORT_ARG" ]] && setenv WEB_PORT "$PORT_ARG"
