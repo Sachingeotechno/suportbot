@@ -351,3 +351,9 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     "outbound". The stream now locks onto the first track that arrives (the customer's line streams from connect) and
     ignores a later second track, so the bot cannot hear its own echo. Outbound calls also skip the fixed inbound
     greeting and follow the outbound rules. Each Smartping call logs its tracks, events, end reason and length.
+96. **GeoTechnoSoft template is the three-way call desk** (2026-12-28). The template had the old careers flow (a job
+    openings table, a 22-field application, status and withdraw), while the real Geo bot runs the three-way script.
+    The template now matches that script: customer query (name, email, query), new-project lead (service, name,
+    email) and job seeker. The job openings table, its 12 sample jobs and the status/withdraw/enquiry lookups are
+    gone; a job seeker leaves only a mobile number (on a call, the caller's number, no confirmation step) and is sent
+    to the careers page or HR email. Bots already made from the old template are not changed.

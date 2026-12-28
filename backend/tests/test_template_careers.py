@@ -1,5 +1,5 @@
-"""The GeoTechnoSoft careers template works without code changes: open jobs, a job application with
-experience and career history, duplicate check, status, withdraw, and a business enquiry."""
+"""The GeoTechnoSoft template works without code changes: the three-way desk. An existing customer leaves a
+query, a new-project lead picks a service, and a job seeker leaves only their mobile number (no jobs table)."""
 
 from datetime import datetime
 from uuid import UUID
@@ -8,77 +8,62 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Record
+from app.models import Entity, Record
 from tests.test_phase3_acceptance import scripted  # noqa: F401 (fixture)
 from tests.test_phase5_acceptance import Visitor, live_bot
 
 PHONE = "9811122244"
-APPLY = {"full_name": "Priya Sharma", "phone": PHONE, "email": "priya.sharma@gmail.com", "job": "odoo developer",
-         "total_experience_years": 4, "relevant_experience_years": 3.5, "current_company": "Infotech Pvt Ltd",
-         "current_designation": "Software Engineer", "qualification": "B.Tech / B.E.", "skills": "Python, Odoo 17, PostgreSQL, JavaScript",
-         "career_history": "Infotech Pvt Ltd, Software Engineer, 2022-now\nWebSoft, Junior Developer, 2021-2022",
-         "current_location": "Patna", "preferred_location": "Patna", "notice_period": "30 days",
-         "expected_ctc_lpa": 9, "linkedin_or_resume": "https://www.linkedin.com/in/priya-sharma"}
 
 
 async def test_careers_template(api, client, uniq, scripted):  # noqa: F811
     r = await client.get("/api/admin/bots/templates", headers=(await api.org_admin("gtsl", uniq))[1])
-    assert "geotechnosoft_careers" in {t["key"] for t in r.json()}
+    t = next(t for t in r.json() if t["key"] == "geotechnosoft_careers")
+    assert t["entities"] == ["customer_query", "business_enquiry", "job_application"]
+    assert t["actions"] == ["register_customer_query", "register_business_enquiry", "register_job_seeker"]
     _, h = await api.org_admin("gts", uniq)
     bot, key = await live_bot(api, client, h, template="geotechnosoft_careers", slug="careers")
     year = datetime.now(ZoneInfo("Asia/Kolkata")).year
 
     def plan(text, system):
         t = text.lower()
-        if "which jobs" in t:
-            return ("list_job_opening", {})
         if "bad email" in t:
-            return ("apply_for_job", {**APPLY, "email": "priya-at-gmail"})
-        if "apply" in t:
-            return ("apply_for_job", APPLY)
-        if t.startswith("status"):
-            return ("check_application_status", {"ref_code": t.split()[1].upper(), "phone": PHONE})
-        if t.startswith("withdraw"):
-            return ("withdraw_application", {"ref_code": t.split()[1].upper(), "phone": PHONE})
-        if "business" in t:
-            return ("register_business_enquiry", {"name": "Rahul Jain", "company": "Jain Traders", "phone": "9811122255",
-                                                  "email": "rahul@jaintraders.in", "interest": "Odoo ERP", "message": "ERP for 3 warehouses"})
+            return ("register_customer_query", {"name": "Priya Sharma", "phone": PHONE, "email": "priya-at-gmail", "query": "Invoice issue"})
+        if "customer" in t:
+            return ("register_customer_query", {"name": "Priya Sharma", "phone": PHONE, "email": "priya.sharma@gmail.com",
+                                                "query": "Our Odoo invoices do not print the GST number."})
+        if "project" in t:
+            return ("register_business_enquiry", {"name": "Rahul Jain", "phone": "9811122255", "email": "rahul@jaintraders.in",
+                                                  "interest": "Odoo ERP"})
+        if "job" in t:
+            return ("register_job_seeker", {"phone": PHONE})
         return "Okay."
 
     scripted(plan)
     v = Visitor(client, bot, key, "visitor-gts-careers-01")
     await v.start()
-    await v.say("Which jobs are open?")
-    full = (await client.get(f"/api/admin/conversations/{v.session['conversation_id']}", headers=h)).json()
-    jobs = next(x for x in full["messages"] if x["role"] == "tool" and x["tool_name"] == "list_job_opening")["tool_result"]
-    assert "Odoo Developer" in {i["title"] for i in jobs["items"]} and jobs["count"] == 12
 
-    m = await v.say("bad email: I want to apply")
+    m = await v.say("bad email: I am an existing customer")
     assert "email" in m["text"].lower() and not m.get("buttons")
-    m = await v.say("I want to apply for a job")
+    m = await v.say("I am an existing customer")
     assert [b["label"] for b in m["buttons"]] == ["Confirm", "Edit"]
     m = await v.say("Confirm", m["buttons"][0]["payload"])
-    ref = m["record"]["ref_code"]
-    assert ref == f"APP-{year}-00001" and "Odoo Developer" in m["text"]
+    assert m["record"]["ref_code"] == f"QRY-{year}-00001"
 
-    m = await v.say("I want to apply again")  # same phone, same role, still open
-    m = await v.say("Confirm", m["buttons"][0]["payload"]) if m.get("buttons") else m
-    assert "already applied" in m["text"] and ref in m["text"]
-
-    assert "New" in (await v.say(f"status {ref}"))["text"]
-    m = await v.say(f"withdraw {ref}")
-    m = await v.say("Confirm", m["buttons"][0]["payload"]) if m.get("buttons") else m
-    assert "withdrawn" in m["text"].lower()
-
-    m = await v.say("I have a business enquiry")
+    m = await v.say("I am interested in a new project")
     m = await v.say("Confirm", m["buttons"][0]["payload"])
     assert m["record"]["ref_code"] == f"ENQ-{year}-00001"
 
+    m = await v.say("I am looking for a job")  # no confirmation step: only the number is saved
+    ref = m["record"]["ref_code"]
+    assert ref == f"APP-{year}-00001" and "careers page" in m["text"] and "HR@geotechnosoft.com" in m["text"]
+    m = await v.say("I am looking for a job")  # same number again: not saved twice
+    assert ref in m["text"] and not m.get("record")
+
     async with session_scope(bypass=True) as s:
+        keys = set((await s.scalars(select(Entity.key).where(Entity.bot_id == UUID(bot["id"])))).all())
         app = await s.scalar(select(Record).where(Record.bot_id == UUID(bot["id"]), Record.ref_code == ref))
-    d = app.data
-    assert d["status"] == "Withdrawn" and d["email"] == APPLY["email"] and d["total_experience_years"] == 4
-    assert "WebSoft" in d["career_history"] and d["qualification"] == "B.Tech / B.E."
+    assert keys == {"customer_query", "business_enquiry", "job_application"}
+    assert set(app.data) == {"application_no", "phone", "status"} and app.data["status"] == "New"
 
 
 async def test_knowledge_added_after_publish_is_used(api, client, uniq):
