@@ -133,9 +133,24 @@ async def test_reindex_skips_unchanged_content_and_delete_cleans_up(api, client,
 
 
 async def test_missing_embedding_key_fails_once_with_clear_message(api, client, uniq):
-    _, h = await api.org_admin("nokeykb", uniq)
+    org, h = await api.org_admin("nokeykb", uniq)
     bot = await api.make_bot(h, "asha", config={"llm": {"provider": "gemini", "model": "gemini-2.5-flash"}, "embedding": {"provider": "gemini", "model": "gemini-embedding-001"}})
     src = (await api.upload(h, bot["id"], "b.pdf", brochure_pdf())).json()
     assert await drain_jobs() == 1  # no pointless retries
     s = (await client.get(f"/api/admin/knowledge/{src['id']}", headers=h)).json()
     assert s["status"] == "failed" and "no API key configured for gemini" in s["error"] and "Re-index" in s["error"]
+
+    # Choosing a key later re-queues only the failed sources (decision 97); a good source is not read again.
+    qa = (await client.post(f"/api/admin/bots/{bot['id']}/knowledge", data={"kind": "qa", "question": "Parking?", "answer": "Free."}, headers=h)).json()
+    async with session_scope(bypass=True) as ss:
+        await ss.execute(text("UPDATE knowledge_sources SET status = 'ready' WHERE id = :i"), {"i": qa["id"]})
+        await ss.execute(text("DELETE FROM jobs WHERE kind = 'ingest_source'"))
+    email = f"{uniq('adm')}@nokeykb.test"
+    await api.add_member(org, email, "org_admin")
+    ha = {**(await api.token(email, "Passw0rd!x")), "X-Org-Id": org}
+    r = await client.post("/api/admin/secrets", json={"name": "gem", "kind": "llm_api_key", "value": "test-not-real"}, headers=ha)
+    assert r.status_code == 201
+    r = await client.patch(f"/api/admin/bots/{bot['id']}", json={"config": {"embedding": {"api_key_secret": "gem"}, "llm": {"api_key_secret": "gem"}}}, headers=h)
+    assert r.status_code == 200
+    by_id = {x["id"]: x["status"] for x in (await client.get(f"/api/admin/bots/{bot['id']}/knowledge", headers=h)).json()}
+    assert by_id == {src["id"]: "queued", qa["id"]: "ready"}

@@ -392,8 +392,10 @@ nothing; a connection with a wrong key is refused before it is accepted.
 Sign-up is one full-screen journey, one page per step: Account → Organization → Bot. It ends on **Home**, which
 shows the organization, the bot's state and quick links. There is no separate setup guide (decision 91).
 
-**My bots** lists bots as cards, each with its state and next step. **+ New bot** (`/bots/new`) is three
-full-screen pages: pick what it should do (templates in plain words), name it, then the next steps. Import and
+**My bots** lists bots as cards, each with its state and next step. **+ New bot** (`/bots/new`) is one
+full-screen flow to go-live (decision 97): pick what it should do (templates in plain words), name it, add
+knowledge, try it in a test chat, publish, and put it on the website (embed code), WhatsApp or a phone number.
+Every step can be skipped; the full pages are for editing later. Import and
 export are in the folded section at the bottom of My bots. **New organization** (`/orgs/new`) creates the
 organization and adds its people in one flow.
 
@@ -416,8 +418,9 @@ The same table is on **Team & roles**. The menu list is `admin/src/routes/module
 - **Sign up** at `/signup` (linked from the landing page and the login page). Two steps: name, email and
   password; then organization name, bot name and a starting point (blank or a template). The server creates
   the user, the organization (with the user as **org admin**) and the bot in one transaction, signs them in
-  and opens the Bot builder. New organizations have no LLM key: the owner adds one under **Settings → Secrets**
-  (or the platform `GEMINI_API_KEY` is used). Turn sign-up off with `SIGNUP_ENABLED=false`.
+  and continues with the bot's steps (knowledge, test chat, publish, channel). New organizations have no AI key:
+  the Knowledge and Try it steps say so and let the owner pick one once it is added under **API keys & secrets**.
+  Turn sign-up off with `SIGNUP_ENABLED=false`.
 - **All users** (super admins only, under **Platform** in the sidebar): every account with its organizations,
   role, number of bots, join date, whether they signed up themselves, last login, 2FA, and recent activity.
   A super admin can **block** a user (signs them out everywhere) and unblock them.

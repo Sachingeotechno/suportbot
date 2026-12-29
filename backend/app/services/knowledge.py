@@ -105,9 +105,12 @@ async def delete_source(s: AsyncSession, src: KnowledgeSource, *, actor: UUID, i
     shutil.rmtree(source_dir(src.org_id, src.id), ignore_errors=True)
 
 
-async def reindex_bot(s: AsyncSession, org_id: UUID, bot_id: UUID) -> int:
-    """Re-ingest every source of a bot (after an embedding or chunking change)."""
-    sources = (await s.scalars(select(KnowledgeSource).where(KnowledgeSource.bot_id == bot_id, KnowledgeSource.org_id == org_id))).all()
+async def reindex_bot(s: AsyncSession, org_id: UUID, bot_id: UUID, *, only_failed: bool = False) -> int:
+    """Re-ingest every source of a bot (after an embedding or chunking change), or only the failed ones (after a key change)."""
+    q = select(KnowledgeSource).where(KnowledgeSource.bot_id == bot_id, KnowledgeSource.org_id == org_id)
+    if only_failed:
+        q = q.where(KnowledgeSource.status == "failed")
+    sources = (await s.scalars(q)).all()
     for src in sources:
         await enqueue_ingest(s, src)
     return len(sources)

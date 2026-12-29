@@ -96,7 +96,7 @@ async def update_bot(bot_id: UUID, body: BotUpdate, ctx: Editor):
         bot = await bots.get_bot(s, ctx.org_id, bot_id)
         bot, reindex = await bots.update_bot(s, bot, changes=body.model_dump(exclude_unset=True), actor=ctx.user.id, ip=ctx.ip)
         if reindex:
-            await knowledge.reindex_bot(s, ctx.org_id, bot.id)
+            await knowledge.reindex_bot(s, ctx.org_id, bot.id, only_failed=reindex == "failed")
         return await bots.bot_out(s, bot)
 
 

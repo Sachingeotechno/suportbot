@@ -65,7 +65,7 @@ export function JourneyShell<S extends string = JourneyStep>({
             })}
           </ol>
         </aside>
-        <main className="flex flex-1 justify-center px-6 py-10 sm:px-10">
+        <main className="flex min-w-0 flex-1 justify-center px-6 py-10 sm:px-10">
           <div key={current} className={`sb-step w-full ${wide ? "max-w-[820px]" : "max-w-[520px]"}`}>{children}</div>
         </main>
       </div>

@@ -8,7 +8,7 @@ import { useCurrentBot } from "../lib/currentBot";
 
 const parseOrigins = (s: string) => s.split(/[\s,]+/).map((o) => o.trim()).filter(Boolean);
 
-function Copy({ text }: { text: string }) {
+export function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
     <Button variant="secondary" type="button" onClick={async () => { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}>
@@ -92,7 +92,7 @@ function KeyRow({ k }: { k: ApiKey }) {
   );
 }
 
-function WhatsAppCard({ botId }: { botId: string }) {
+export function WhatsAppCard({ botId }: { botId: string }) {
   const { orgId, can } = useAuth();
   const wa = useWhatsApp(botId);
   const save = useSaveWhatsApp(botId);
@@ -155,7 +155,7 @@ const PROVIDERS: Record<PhoneProvider, { name: string; tokenHint: string; number
                numberHint: "Your Smartping DID with country code, e.g. +912269084581" },
 };
 
-function PhoneCard({ botId }: { botId: string }) {
+export function PhoneCard({ botId }: { botId: string }) {
   const { orgId, can } = useAuth();
   const ph = usePhone(botId);
   const save = useSavePhone(botId);

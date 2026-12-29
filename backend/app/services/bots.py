@@ -52,7 +52,7 @@ async def create_bot(s: AsyncSession, *, org_id: UUID, name: str, slug: str, con
     return bot
 
 
-async def update_bot(s: AsyncSession, bot: Bot, *, changes: dict, actor: UUID, ip: str | None) -> tuple[Bot, bool]:
+async def update_bot(s: AsyncSession, bot: Bot, *, changes: dict, actor: UUID, ip: str | None) -> tuple[Bot, bool | str]:
     """Returns (bot, embedding_changed). An embedding change forces a re-index of all sources."""
     diff: dict = {}
     embedding_changed = False
@@ -74,6 +74,9 @@ async def update_bot(s: AsyncSession, bot: Bot, *, changes: dict, actor: UUID, i
         old_rag = bot.draft_config.get("rag") or {}
         rechunk = (old_rag.get("chunk_size"), old_rag.get("chunk_overlap")) != (new["rag"]["chunk_size"], new["rag"]["chunk_overlap"])
         embedding_changed = embedding_changed or rechunk
+        # A new key does not change the vectors, but sources that failed (e.g. for lack of a key) can now be read.
+        if not embedding_changed and old_emb.get("api_key_secret") != new["embedding"].get("api_key_secret"):
+            embedding_changed = "failed"
         diff["config"] = {k: new[k] for k in changes["config"] if k in new}
         bot.draft_config = new
     if diff:

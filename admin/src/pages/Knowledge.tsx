@@ -19,7 +19,7 @@ function fmtSize(n: number | null) {
   return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 }
 
-function AddSources({ botId }: { botId: string }) {
+export function AddSources({ botId }: { botId: string }) {
   const add = useAddSource(botId);
   const fileRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);

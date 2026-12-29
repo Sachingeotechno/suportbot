@@ -357,3 +357,11 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     email) and job seeker. The job openings table, its 12 sample jobs and the status/withdraw/enquiry lookups are
     gone; a job seeker leaves only a mobile number (on a call, the caller's number, no confirmation step) and is sent
     to the careers page or HR email. Bots already made from the old template are not changed.
+97. **New bot is one guided flow to go-live** (2026-12-29). The last page of New bot was a list of links ("Add
+    knowledge", "Open test chat", "Open Channels") that dropped people into the full pages. The flow now has six
+    steps: What it does, Name it, Add knowledge, Try it, Publish, Go live. Each one does its work on its own page
+    (add sources, a plain test chat, publish, website key and embed code or the WhatsApp/phone form); the full pages
+    stay for editing later. Sign-up continues into the same steps (`/bots/new?bot=<id>` resumes at Add knowledge).
+    Sign-up never asks for an AI key, so the Knowledge and Try it steps offer a saved key, or point to API keys &
+    secrets. Choosing or changing a bot's key re-queues its failed knowledge sources (they failed for lack of a key);
+    sources that are ready are not read again.

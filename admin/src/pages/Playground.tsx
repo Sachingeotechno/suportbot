@@ -23,7 +23,7 @@ interface Debug {
 }
 
 /** Minimal safe rendering: escape everything, then allow **bold** and [n] chips. */
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|\[\d{1,2}\])/g);
   return (
     <span className="whitespace-pre-wrap">

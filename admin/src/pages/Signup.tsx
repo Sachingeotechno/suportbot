@@ -41,8 +41,8 @@ export default function Signup() {
     setError(null);
     try {
       const out = await signup({ ...f, template: f.template || null });
-      void out;
-      navigate("/overview", { replace: true });
+      // Carry on with the bot's next steps (knowledge, test chat, publish, channel) in the New bot flow.
+      navigate(`/bots/new?bot=${out.bot_id}`, { replace: true });
     } catch (err) {
       setError(err);
       if (err instanceof ApiError && (err.fields.email || err.fields.password || err.fields.full_name)) setStep(1);
