@@ -309,7 +309,7 @@ export interface WhatsAppChannel {
 
 export interface VoiceSettings {
   enabled: boolean; model: string; voice_name: string | null; max_minutes: number; api_key_secret: string | null;
-  greeting?: string | null; end_call?: boolean; caller_number?: "confirm" | "use";
+  greeting?: string | null; end_call?: boolean; caller_number?: "confirm" | "use"; silence_seconds?: number | null;
 }
 export const DEFAULT_VOICE: VoiceSettings = {
   enabled: false, model: "gemini-4-live", voice_name: null, max_minutes: 5, api_key_secret: null,

@@ -49,6 +49,8 @@ class VoiceSettings(BaseModel):
     greeting: str | None = Field(None, max_length=300, description="Exact first sentence on a call; empty = a short greeting")
     end_call: bool = Field(False, description="The bot may end the call itself once the caller's request is done")
     caller_number: Literal["confirm", "use"] = Field("confirm", description="Phone calls: confirm the calling number, or use it without asking")
+    silence_seconds: int | None = Field(None, ge=5, le=60, description="If the caller says nothing this long, the bot asks again; "
+                                        "a second silence ends the call (needs end_call). Empty = wait")
 
 
 class QuickReply(BaseModel):

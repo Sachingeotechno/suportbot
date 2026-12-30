@@ -278,6 +278,11 @@ export default function BotBuilder() {
             <input type="checkbox" checked={!!voice.end_call} onChange={(e) => setIn("voice", { end_call: e.target.checked })} />
             Let the bot end the call itself after it says goodbye
           </label>
+          <Field label="When the caller says nothing (seconds)" error={err("config.voice.silence_seconds")}>
+            <Input type="number" min={5} max={60} value={voice.silence_seconds ?? ""} disabled={!voice.end_call}
+              onChange={(e) => setIn("voice", { silence_seconds: e.target.value ? Number(e.target.value) : null })}
+              placeholder={voice.end_call ? "Empty = keep waiting. Example: 8 (asks once more, then ends the call)" : "Turn on ending the call first"} />
+          </Field>
           <Field label="Caller's mobile number on phone calls">
             <Select value={voice.caller_number ?? "confirm"} onChange={(e) => setIn("voice", { caller_number: e.target.value as "confirm" | "use" })}>
               <option value="confirm">Ask "Shall I use the number you are calling from?"</option>

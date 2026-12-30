@@ -150,6 +150,9 @@ class VoiceSession:
         self.closed = False
         self.ended_reason: str | None = None
         self.hang_up = False  # end_call was called: end once the goodbye turn is done
+        self.quiet_since: float | None = None  # the bot finished its turn and the caller has not spoken since
+        self.silences = 0  # silences in a row (voice.silence_seconds)
+        self.speaks_until = 0.0  # when the bot's audio sent so far has finished playing (24 kHz PCM16)
 
     @property
     def max_seconds(self) -> int:
@@ -232,8 +235,10 @@ class VoiceSession:
             if (t := (sc.get("inputTranscription") or {}).get("text")):
                 self.user_buf += t
                 self.user_closed = False
+                self.quiet_since, self.silences = None, 0
                 await self.send_json({"type": "transcript", "role": "user", "text": t})
             if (t := (sc.get("outputTranscription") or {}).get("text")):
+                self.quiet_since = None
                 await self._close_user()
                 self.bot_buf += t
                 await self.send_json({"type": "transcript", "role": "bot", "text": t})
@@ -241,8 +246,11 @@ class VoiceSession:
                 data = (part.get("inlineData") or {}).get("data")
                 if data:
                     await self._close_user()
-                    await self.send_bytes(base64.b64decode(data))
+                    pcm = base64.b64decode(data)
+                    self.speaks_until = max(self.speaks_until, time.monotonic()) + len(pcm) / 48000
+                    await self.send_bytes(pcm)
             if sc.get("interrupted"):
+                self.speaks_until = 0.0
                 await self.send_json({"type": "interrupted"})
             if sc.get("turnComplete"):
                 await self._turn_done()
@@ -380,6 +388,7 @@ class VoiceSession:
             await self.send_json({"type": "debug", **self.debug, "usage": {"tokens_in": tin, "tokens_out": tout},
                                   "state": {k: self.turn.state[k] for k in ("pending_action",) if k in self.turn.state}})
         self.debug = {"tool_calls": [], "errors": []}
+        self.quiet_since = max(time.monotonic(), self.speaks_until)  # silence counts once the caller has heard it all
         if self.ended_reason is None and self.hang_up:
             await self.end("completed")
         elif self.ended_reason is None and self.turn.handoff:
@@ -420,5 +429,23 @@ class VoiceSession:
                 pass
 
     async def run_timer(self) -> None:
-        await asyncio.sleep(self.max_seconds)
-        await self.end("time")
+        """Ends the call at max_minutes. With voice.silence_seconds, a silent caller is asked again once,
+        and the second silence in a row ends the call (the bot says goodbye and hangs up)."""
+        v = self.cfg.get("voice") or {}
+        wait = v.get("silence_seconds") if v.get("end_call") else None
+        deadline = self.started + self.max_seconds
+        while not self.closed:
+            now = time.monotonic()
+            if now >= deadline:
+                await self.end("time")
+                return
+            if wait and not self.hang_up and self.quiet_since is not None and now - self.quiet_since >= wait:
+                self.quiet_since = None  # restarts when the bot finishes this turn
+                self.silences += 1
+                if self.silences >= 2:
+                    self.hang_up = True
+                    await self._note("The caller has not answered twice. Say one short, polite goodbye sentence now. "
+                                     "The call ends after it.")
+                else:
+                    await self._note("The caller said nothing. Ask your last question again, in one short sentence.")
+            await asyncio.sleep(min(1.0, max(0.05, deadline - now)))

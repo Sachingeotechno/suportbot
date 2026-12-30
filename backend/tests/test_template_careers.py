@@ -74,6 +74,7 @@ def test_careers_prompt_ends_the_call():
     assert all(a.get("requires_confirmation") is False for a in d["actions"])
     p = cfg["system_prompt"]
     assert "query number" in p and "end_call immediately" in p and "anything else" in p and "HR@geotechnosoft.com" in p
+    assert "at most twice" in p and cfg["voice"]["silence_seconds"] == 8
 
 
 async def test_knowledge_added_after_publish_is_used(api, client, uniq):

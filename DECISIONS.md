@@ -371,3 +371,10 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     closing line (the QRY number for an existing customer; "our team will contact you" for a new project; the careers
     page and HR@geotechnosoft.com for a job seeker), says goodbye and calls `end_call` in the same turn. Bots already
     made from the older template keep their own copy: update them in the Bot builder or create the bot again.
+99. **A silent or off-topic caller gets two tries, then the call ends** (2026-12-30). Callers who said nothing kept the
+    line open until max_minutes. New `voice.silence_seconds` (5-60, empty = wait as before; works only with
+    `end_call`): when the caller says nothing that long after the bot's audio has finished playing, the server tells
+    the bot to ask again; a second silence in a row makes it say goodbye, and the call ends after that turn. Anything
+    the caller says resets the count. The check runs in `run_timer`, so web voice, Twilio, Plivo and Smartping all get it.
+    The GeoTechnoSoft template sets 8 seconds, and its script asks for each detail at most twice: after a second
+    unrelated or missing answer the bot says a short goodbye and hangs up.

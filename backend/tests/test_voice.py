@@ -167,7 +167,7 @@ async def test_voice_settings_and_public_config(api, client, uniq):
     r = await client.get(f"/api/admin/bots/{bot['id']}", headers=h)
     cfg = r.json()["draft_config"] if "draft_config" in r.json() else r.json()["config"]
     assert cfg["voice"] == {"enabled": False, "model": "gemini-4-live", "voice_name": None, "max_minutes": 5, "api_key_secret": None,
-                            "greeting": None, "end_call": False, "caller_number": "confirm"}
+                            "greeting": None, "end_call": False, "caller_number": "confirm", "silence_seconds": None}
     bad = await client.patch(f"/api/admin/bots/{bot['id']}", headers=h, json={"config": {**cfg, "voice": {**cfg["voice"], "max_minutes": 60}}})
     assert bad.status_code == 422
 
@@ -213,3 +213,38 @@ async def test_voice_end_call_greeting_and_caller_number(api, uniq):
     use = caller_rules("+919876543210", sms=False, mode="use")
     assert "Shall I use the number" in ask and "Shall I use the number" not in use
     assert "without asking" in use and "9876543210" in use
+
+
+async def test_voice_silent_caller_is_asked_again_then_the_call_ends(api, uniq):
+    """voice.silence_seconds: one silence gets the question again, a second in a row ends the call."""
+    org_id, cid, sess, call, pump, up, _ = await _open(api, uniq, channel="phone", voice={"end_call": True, "silence_seconds": 0.3})
+    timer = asyncio.create_task(sess.run_timer())
+    try:
+        await call.wait_turns(2)  # silence after the greeting: asked again
+        assert "Ask your last question again" in json.dumps(call.events("transcript"))
+        await call.say("hello")  # speaking resets the count
+        assert sess.silences == 0 and not sess.closed
+        for _ in range(200):
+            if call.events("ended"):
+                break
+            await asyncio.sleep(0.02)
+        ended = call.events("ended")
+        assert ended and ended[-1]["reason"] == "completed" and sess.closed  # two more silences: goodbye, then hang up
+        assert "has not answered twice" in json.dumps(call.events("transcript"))
+    finally:
+        timer.cancel()
+        await sess.end("stopped")
+        pump.cancel()
+
+
+async def test_voice_silence_needs_end_call(api, uniq):
+    """Without end_call the bot never hangs up on its own, so silence_seconds does nothing."""
+    _, _, sess, call, pump, _, _ = await _open(api, uniq, channel="phone", voice={"silence_seconds": 0.3})
+    timer = asyncio.create_task(sess.run_timer())
+    try:
+        await asyncio.sleep(1.5)
+        assert len(call.events("turn_end")) == 1 and not sess.closed
+    finally:
+        timer.cancel()
+        await sess.end("stopped")
+        pump.cancel()
