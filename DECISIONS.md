@@ -365,3 +365,9 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     Sign-up never asks for an AI key, so the Knowledge and Try it steps offer a saved key, or point to API keys &
     secrets. Choosing or changing a bot's key re-queues its failed knowledge sources (they failed for lack of a key);
     sources that are ready are not read again.
+98. **GeoTechnoSoft calls end as soon as the details are saved** (2026-12-30). Callers waited through a read-back,
+    a confirm and an "anything else?" before the line dropped. The template's three actions no longer ask for a
+    confirmation (the email is still spelled and repeated back once). Right after the server saves, the bot gives the
+    closing line (the QRY number for an existing customer; "our team will contact you" for a new project; the careers
+    page and HR@geotechnosoft.com for a job seeker), says goodbye and calls `end_call` in the same turn. Bots already
+    made from the older template keep their own copy: update them in the Bot builder or create the bot again.

@@ -44,14 +44,11 @@ async def test_careers_template(api, client, uniq, scripted):  # noqa: F811
 
     m = await v.say("bad email: I am an existing customer")
     assert "email" in m["text"].lower() and not m.get("buttons")
-    m = await v.say("I am an existing customer")
-    assert [b["label"] for b in m["buttons"]] == ["Confirm", "Edit"]
-    m = await v.say("Confirm", m["buttons"][0]["payload"])
-    assert m["record"]["ref_code"] == f"QRY-{year}-00001"
+    m = await v.say("I am an existing customer")  # saved at once, no read-back: the call can end straight away
+    assert m["record"]["ref_code"] == f"QRY-{year}-00001" and f"QRY-{year}-00001" in m["text"] and not m.get("buttons")
 
     m = await v.say("I am interested in a new project")
-    m = await v.say("Confirm", m["buttons"][0]["payload"])
-    assert m["record"]["ref_code"] == f"ENQ-{year}-00001"
+    assert m["record"]["ref_code"] == f"ENQ-{year}-00001" and not m.get("buttons")
 
     m = await v.say("I am looking for a job")  # no confirmation step: only the number is saved
     ref = m["record"]["ref_code"]
@@ -64,6 +61,19 @@ async def test_careers_template(api, client, uniq, scripted):  # noqa: F811
         app = await s.scalar(select(Record).where(Record.bot_id == UUID(bot["id"]), Record.ref_code == ref))
     assert keys == {"customer_query", "business_enquiry", "job_application"}
     assert set(app.data) == {"application_no", "phone", "status"} and app.data["status"] == "New"
+
+
+def test_careers_prompt_ends_the_call():
+    """Each path ends right after the server saves it: closing line, goodbye, end_call; no "anything else?"."""
+    import json
+    from pathlib import Path
+
+    d = json.loads((Path(__file__).parents[1] / "app/templates/geotechnosoft_careers.json").read_text())
+    cfg = d["bot"]["config"]
+    assert cfg["voice"]["end_call"] is True
+    assert all(a.get("requires_confirmation") is False for a in d["actions"])
+    p = cfg["system_prompt"]
+    assert "query number" in p and "end_call immediately" in p and "anything else" in p and "HR@geotechnosoft.com" in p
 
 
 async def test_knowledge_added_after_publish_is_used(api, client, uniq):

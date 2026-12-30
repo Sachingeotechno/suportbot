@@ -38,7 +38,9 @@ function Home() {
   const { me, orgId, can } = useAuth();
   const bots = useBots(orgId);
   if (me?.user.is_super_admin) return <Navigate to="/platform" replace />;
-  if (!orgId) return <Navigate to="/orgs/new" replace />;
+  // Right after sign-in the organization is picked a moment later (lib/auth): wait for it instead of
+  // sending someone who already has one to New organization.
+  if (!orgId) return me?.memberships.length ? null : <Navigate to="/orgs/new" replace />;
   if (can("editor") && bots.isLoading) return null;
   return <Navigate to={can("editor") && !bots.data?.items.length ? "/bots/new" : "/overview"} replace />;
 }
