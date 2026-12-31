@@ -399,3 +399,4 @@ Not done / limits
 - New bot flow goes all the way to go-live (decision 97): Add knowledge → Try it → Publish → Go live as wizard steps; sign-up continues into them; AI key picker in the flow; a key change re-queues failed knowledge. Clicked through all six steps in the browser as a new sign-up (local test org Flow Two Clinic). Test added to `test_knowledge.py`.
 - GeoTechnoSoft template: calls end right after the save, with no confirm step (decision 98). 141 tests pass.
 - Voice: `silence_seconds` asks a silent caller once more, then ends the call; GeoTechnoSoft asks each detail at most twice (decision 99).
+- Inbox: one row per person (phone number or contact) with all their calls and chats in one thread (decision 100). 144 tests pass.

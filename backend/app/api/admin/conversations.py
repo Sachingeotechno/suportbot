@@ -57,6 +57,13 @@ async def detail(cid: UUID, ctx: Operator):
         return await convs.conversation_detail(s, await convs.get_conversation(s, ctx.org_id, cid))
 
 
+@router.get("/conversations/{cid}/thread")
+async def thread(cid: UUID, ctx: Operator):
+    """This conversation and all earlier ones of the same person (same phone number, or same contact), oldest first."""
+    async with tenant_session(ctx) as s:
+        return await convs.person_thread(s, await convs.get_conversation(s, ctx.org_id, cid))
+
+
 @router.post("/conversations/{cid}/takeover")
 async def takeover(cid: UUID, ctx: Operator):
     async with tenant_session(ctx) as s:

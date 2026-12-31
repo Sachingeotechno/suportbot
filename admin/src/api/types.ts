@@ -254,6 +254,9 @@ export interface ConversationRow {
   last_message: { role: string; text: string } | null;
   message_count: number;
   waiting: boolean;
+  /** All conversations of this person (same number or contact), any bot or channel. */
+  conversation_count?: number;
+  channels?: string[];
 }
 export interface ChatMessage {
   id: number;
@@ -275,6 +278,8 @@ export interface ConversationDetail extends Omit<ConversationRow, "last_message"
   lang: string | null;
   messages: ChatMessage[];
   records: { id: string; entity: string; entity_label: string; ref_code: string | null; status: string | null; created_at: string }[];
+  /** With /thread: every conversation of this person, oldest first (the last one is this conversation). */
+  sessions?: { id: string; bot_name: string | null; channel: string; outcome: string | null; started_at: string; messages: ChatMessage[] }[];
 }
 export interface AnalyticsSummary {
   from: string; to: string; timezone: string;

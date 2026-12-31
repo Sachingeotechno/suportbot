@@ -378,3 +378,10 @@ Choices made where docs/SYSTEM_DESIGN.md was silent or ambiguous. Newest last.
     the caller says resets the count. The check runs in `run_timer`, so web voice, Twilio, Plivo and Smartping all get it.
     The GeoTechnoSoft template sets 8 seconds, and its script asks for each detail at most twice: after a second
     unrelated or missing answer the bot says a short goodbye and hangs up.
+100. **The inbox is one thread per person** (2026-12-31). Each call or chat was its own row, so one caller filled the
+    list. Now a person is the last 10 digits of their phone number (the same number on phone and WhatsApp, any bot, is
+    one person), else their contact (a returning website visitor), else the single conversation. The list shows one row
+    per person: their latest conversation that matches the filters, with totals over all their conversations.
+    `GET /conversations/{id}/thread` returns that conversation plus the person's earlier ones (last 50), oldest first;
+    the transcript shows them as one thread with a divider per call or chat. Take over and reply act on the latest.
+    No schema change: grouping is computed in the query.

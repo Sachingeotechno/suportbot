@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useConversation, useConversations, useOperatorReply, useRelease, useTakeover } from "../api/hooks";
+import { useConversations, useOperatorReply, useRelease, useTakeover, useThread } from "../api/hooks";
 import type { ChatMessage, ConversationDetail, ConversationRow } from "../api/types";
 import { Badge, Button, Card, ErrorBox, Input, PageHeader, Select } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -49,16 +49,21 @@ function Bubble({ m }: { m: ChatMessage }) {
   );
 }
 
+const CHANNEL: Record<string, string> = { phone: "Phone call", whatsapp: "WhatsApp", widget: "Website chat", api: "API", voice: "Voice" };
+const channelName = (c: string) => CHANNEL[c] ?? c;
+const stamp = (s: string) => new Date(s).toLocaleString([], { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
 function Transcript({ id }: { id: string }) {
   const { me, can } = useAuth();
-  const q = useConversation(id);
+  const q = useThread(id);
   const takeover = useTakeover();
   const release = useRelease();
   const reply = useOperatorReply();
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const c: ConversationDetail | undefined = q.data;
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [c?.messages.length]);
+  const total = c?.sessions?.reduce((n, x) => n + x.messages.length, 0) ?? c?.messages.length;
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [id, total]);
   if (!c) return <Card><ErrorBox error={q.error} />{q.isLoading && <p className="text-sm text-slate-500">Loading…</p>}</Card>;
   const mine = c.mode === "human" && c.assigned_to === me?.user.id;
   const canReply = c.mode === "human" && (mine || can("org_admin"));
@@ -71,7 +76,7 @@ function Transcript({ id }: { id: string }) {
   }
   return (
     <Card
-      title={`${who(c)} · ${c.bot_name ?? ""} · ${c.channel}`}
+      title={`${who(c)} · ${(c.sessions?.length ?? 1) > 1 ? `${c.sessions!.length} conversations` : `${c.bot_name ?? ""} · ${channelName(c.channel)}`}`}
       actions={<>
         <ModeBadge c={c} />
         {c.mode === "bot" && <Button onClick={() => takeover.mutate(id)} disabled={takeover.isPending}>Take over</Button>}
@@ -83,7 +88,16 @@ function Transcript({ id }: { id: string }) {
         <p className="mb-3 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">Handoff reason: {c.handoff_reason}</p>
       )}
       <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
-        {c.messages.map((m) => <Bubble key={m.id} m={m} />)}
+        {(c.sessions ?? [{ id: c.id, bot_name: c.bot_name, channel: c.channel, outcome: c.outcome, started_at: c.started_at, messages: c.messages }]).map((x) => (
+          <div key={x.id} className="space-y-2">
+            <div className="sticky top-0 z-10 flex items-center gap-3 bg-white/95 py-1.5 text-[11px] text-slate-500 backdrop-blur">
+              <span className="h-px flex-1 bg-slate-200" />
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5">{channelName(x.channel)} · {stamp(x.started_at)}{x.outcome ? ` · ${x.outcome}` : ""}{x.bot_name && x.bot_name !== c.bot_name ? ` · ${x.bot_name}` : ""}</span>
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+            {x.messages.length ? x.messages.map((m) => <Bubble key={m.id} m={m} />) : <p className="text-center text-xs text-slate-400">No messages</p>}
+          </div>
+        ))}
         <div ref={end} />
       </div>
       {c.records.length > 0 && (
@@ -130,13 +144,13 @@ export default function Conversations() {
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between">
-        <PageHeader title="Conversations" subtitle="Live inbox. Chats waiting for a person are on top; take one over to reply, then hand it back to the bot." />
+        <PageHeader title="Conversations" subtitle="Live inbox, one row per person with all their calls and chats. Chats waiting for a person are on top; take one over to reply, then hand it back to the bot." />
         <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> Live updates</label>
       </div>
       <div className="flex flex-wrap gap-2">
         <div className="w-44"><Select value={filters.bot_id} onChange={(e) => set({ bot_id: e.target.value })}><option value="">All bots</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></div>
         <div className="w-36"><Select value={filters.mode} onChange={(e) => set({ mode: e.target.value })}><option value="">Any mode</option><option value="human">Human</option><option value="bot">Bot</option><option value="closed">Closed</option></Select></div>
-        <div className="w-36"><Select value={filters.channel} onChange={(e) => set({ channel: e.target.value })}><option value="">Any channel</option><option value="widget">Website</option><option value="whatsapp">WhatsApp</option><option value="api">API</option></Select></div>
+        <div className="w-36"><Select value={filters.channel} onChange={(e) => set({ channel: e.target.value })}><option value="">Any channel</option><option value="widget">Website</option><option value="phone">Phone</option><option value="whatsapp">WhatsApp</option><option value="api">API</option></Select></div>
         <div className="w-36"><Select value={filters.outcome} onChange={(e) => set({ outcome: e.target.value })}><option value="">Any outcome</option><option value="booked">Booked</option><option value="resolved">Resolved</option><option value="handoff">Handoff</option></Select></div>
         <div className="w-56"><Input placeholder="Search name, phone, text…" value={filters.q} onChange={(e) => set({ q: e.target.value })} /></div>
       </div>
@@ -155,7 +169,10 @@ export default function Conversations() {
                     <span className="truncate text-xs text-slate-500">{c.last_message ? `${c.last_message.role === "user" ? "" : c.last_message.role === "operator" ? "You: " : "Bot: "}${c.last_message.text}` : "—"}</span>
                     <ModeBadge c={c} />
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{c.bot_name} · {c.channel} · {c.message_count} msgs</div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    {(c.channels ?? [c.channel]).map(channelName).join(", ")}
+                    {(c.conversation_count ?? 1) > 1 ? ` · ${c.conversation_count} conversations` : ` · ${c.bot_name}`} · {c.message_count} msgs
+                  </div>
                 </button>
               </li>
             ))}

@@ -251,6 +251,9 @@ export const useConversations = (orgId: string | null, params: Record<string, st
   });
 export const useConversation = (id: string | null) =>
   useQuery({ queryKey: ["conversation", id], queryFn: () => api<ConversationDetail>(`/conversations/${id}`, { org: true }), enabled: !!id });
+/** The person's whole history: this conversation plus their earlier ones (same number or contact). */
+export const useThread = (id: string | null) =>
+  useQuery({ queryKey: ["conversation", id, "thread"], queryFn: () => api<ConversationDetail>(`/conversations/${id}/thread`, { org: true }), enabled: !!id });
 export const useWaiting = (orgId: string | null, enabled: boolean) =>
   useQuery({ queryKey: ["waiting", orgId], queryFn: () => api<{ waiting: number }>("/conversations/waiting", { org: true }), enabled: !!orgId && enabled, refetchInterval: 60_000 });
 function useConvMutation<V, R>(fn: (v: V) => Promise<R>) {

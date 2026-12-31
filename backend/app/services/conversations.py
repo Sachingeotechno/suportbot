@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import Text, and_, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import session_scope
@@ -52,9 +53,17 @@ def _preview(text: str | None) -> str:
     return t[:120] + ("…" if len(t) > 120 else "")
 
 
+def person_key():
+    """One person = one thread: the last 10 digits of their phone (the same number on phone and WhatsApp is one
+    person), else their contact, else the conversation itself (an anonymous visitor)."""
+    digits = func.right(func.regexp_replace(func.coalesce(Contact.phone, ""), "[^0-9]", "", "g"), 10)
+    return func.coalesce(func.nullif(digits, ""), cast(Conversation.contact_id, Text), cast(Conversation.id, Text))
+
+
 async def list_conversations(s: AsyncSession, org_id: UUID, *, bot_id: UUID | None, mode: str | None, channel: str | None,
                              outcome: str | None, q: str | None, date_from: datetime | None, date_to: datetime | None,
                              page: int, size: int) -> tuple[list[dict], int]:
+    """The inbox: one row per person, showing their latest conversation that matches the filters."""
     conds = [Conversation.org_id == org_id, Conversation.channel != "playground"]
     if bot_id:
         conds.append(Conversation.bot_id == bot_id)
@@ -75,33 +84,54 @@ async def list_conversations(s: AsyncSession, org_id: UUID, *, bot_id: UUID | No
             Conversation.contact_id.in_(select(Contact.id).where(or_(Contact.name.ilike(like), Contact.phone.ilike(like)))),
             cast(Conversation.id, Text).ilike(like),
         ))
-    total = await s.scalar(select(func.count()).select_from(Conversation).where(*conds)) or 0
+    key = person_key()
+    human = (Conversation.mode == "human").desc()
+    latest = (select(Conversation.id.label("cid"), key.label("pkey"))
+              .outerjoin(Contact, Contact.id == Conversation.contact_id).where(*conds)
+              .order_by(key, human, Conversation.last_message_at.desc()).ext(distinct_on(key)).subquery())
+    total = await s.scalar(select(func.count()).select_from(latest)) or 0
     rows = (await s.execute(
-        select(Conversation, Contact, Bot.name)
+        select(Conversation, Contact, Bot.name, latest.c.pkey)
+        .join(latest, latest.c.cid == Conversation.id)
         .outerjoin(Contact, Contact.id == Conversation.contact_id)
         .join(Bot, Bot.id == Conversation.bot_id)
-        .where(*conds)
         # Waiting handoffs first, then most recent.
-        .order_by((Conversation.mode == "human").desc(), Conversation.last_message_at.desc())
+        .order_by(human, Conversation.last_message_at.desc())
         .offset((page - 1) * size).limit(size)
     )).all()
-    ids = [c.id for c, _, _ in rows]
+    ids = [c.id for c, _, _, _ in rows]
+    keys = [k for _, _, _, k in rows]
     last: dict[UUID, Message] = {}
-    counts: dict[UUID, int] = {}
     if ids:
-        sub = (select(Message.conversation_id, func.max(Message.id).label("mid"), func.count().label("n"))
+        sub = (select(Message.conversation_id, func.max(Message.id).label("mid"))
                .where(Message.conversation_id.in_(ids), Message.role.in_(VISIBLE_ROLES)).group_by(Message.conversation_id).subquery())
-        for m, n in (await s.execute(select(Message, sub.c.n).join(sub, Message.id == sub.c.mid))).all():
-            last[m.conversation_id], counts[m.conversation_id] = m, n
+        for m in (await s.scalars(select(Message).join(sub, Message.id == sub.c.mid))).all():
+            last[m.conversation_id] = m
+    # Everything the person has had (all bots and channels), for the counts.
+    per: dict[str, dict] = {}
+    if keys:
+        n_msgs = (select(func.count()).where(Message.conversation_id == Conversation.id, Message.role.in_(VISIBLE_ROLES))
+                  .correlate(Conversation).scalar_subquery())
+        for k, ch, n in (await s.execute(
+            select(key, Conversation.channel, n_msgs).outerjoin(Contact, Contact.id == Conversation.contact_id)
+            .where(Conversation.org_id == org_id, Conversation.channel != "playground", key.in_(keys))
+        )).all():
+            p = per.setdefault(k, {"conversations": 0, "messages": 0, "channels": []})
+            p["conversations"] += 1
+            p["messages"] += n or 0
+            if ch not in p["channels"]:
+                p["channels"].append(ch)
     out = []
-    for c, contact, bot_name in rows:
+    for c, contact, bot_name, k in rows:
         lm = last.get(c.id)
+        p = per.get(k, {"conversations": 1, "messages": 0, "channels": [c.channel]})
         out.append({
             "id": str(c.id), "bot_id": str(c.bot_id), "bot_name": bot_name, "channel": c.channel, "mode": c.mode,
             "outcome": c.outcome, "assigned_to": str(c.assigned_to) if c.assigned_to else None,
             "handoff_reason": c.handoff_reason, "handoff_at": c.handoff_at,
             "contact": _contact(contact), "started_at": c.started_at, "last_message_at": c.last_message_at,
-            "last_message": {"role": lm.role, "text": _preview(lm.content)} if lm else None, "message_count": counts.get(c.id, 0),
+            "last_message": {"role": lm.role, "text": _preview(lm.content)} if lm else None,
+            "message_count": p["messages"], "conversation_count": p["conversations"], "channels": p["channels"],
             "waiting": c.mode == "human" and lm is not None and lm.role == "user",
         })
     return out, total
@@ -154,6 +184,33 @@ async def conversation_detail(s: AsyncSession, c: Conversation) -> dict:
         "records": [{"id": str(r.id), "entity": key, "entity_label": (label or {}).get("en") or key, "ref_code": r.ref_code, "status": r.status,
                      "created_at": r.created_at} for r, key, label in recs],
     }
+
+
+async def person_thread(s: AsyncSession, c: Conversation) -> dict:
+    """Conversation c plus everything else the same person had before it (any bot, any channel), oldest first:
+    one WhatsApp-style thread per person. Actions (take over, reply) stay on c, the latest."""
+    key = person_key()
+    mine = await s.scalar(select(key).select_from(Conversation).outerjoin(Contact, Contact.id == Conversation.contact_id)
+                          .where(Conversation.id == c.id))
+    convs = (await s.execute(
+        select(Conversation, Bot.name).join(Bot, Bot.id == Conversation.bot_id).outerjoin(Contact, Contact.id == Conversation.contact_id)
+        .where(Conversation.org_id == c.org_id, Conversation.channel != "playground", key == mine)
+        .order_by(Conversation.started_at.desc()).limit(50)
+    )).all()
+    convs = list(reversed(convs))
+    ids = [x.id for x, _ in convs]
+    rows = (await s.scalars(select(Message).where(Message.conversation_id.in_(ids)).order_by(Message.id))).all() if ids else []
+    by_conv: dict[UUID, list[Message]] = {}
+    for m in rows:
+        by_conv.setdefault(m.conversation_id, []).append(m)
+    recs = (await s.execute(select(Record, Entity.key, Entity.label).join(Entity, Entity.id == Record.entity_id)
+                            .where(Record.conversation_id.in_(ids)).order_by(Record.created_at))).all() if ids else []
+    out = await conversation_detail(s, c)
+    out["sessions"] = [{"id": str(x.id), "bot_name": name, "channel": x.channel, "outcome": x.outcome, "started_at": x.started_at,
+                        "messages": await message_out(s, by_conv.get(x.id, [])[-500:])} for x, name in convs]
+    out["records"] = [{"id": str(r.id), "entity": k, "entity_label": (label or {}).get("en") or k, "ref_code": r.ref_code, "status": r.status,
+                       "created_at": r.created_at} for r, k, label in recs]
+    return out
 
 
 # ---------- handoff / takeover ----------
